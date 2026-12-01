@@ -18,7 +18,11 @@ public sealed record CatalogContract
     /// <summary>One tick in DBN's 1e-9 units.</summary>
     public required long TickRaw { get; init; }
 
-    /// <summary>What one tick is worth in dollars.</summary>
+    /// <summary>
+    /// What one tick is worth in dollars: the tick times what one point of the price is worth. That is the
+    /// contract's size for a price per unit, such as $50 for ES, and its face over 100 for a Treasury
+    /// future, which is priced per 100 of face: ZN's 1/64 of a point is worth $15.625.
+    /// </summary>
     public required decimal TickValue { get; init; }
 
     public required int Year { get; init; }
@@ -78,6 +82,26 @@ public sealed class Catalog
     private const ushort ClearedVolumeStat = 6;
     private const ushort OpenInterestStat = 9;
     private const decimal RawUnits = 1_000_000_000m;
+
+    /// <summary>
+    /// Percent of par: a price in points per 100 of the contract's face, as bonds and their futures are
+    /// quoted, so one point is worth the face over 100. ZN at 112-16 is 112.5% of its $100,000 face.
+    /// </summary>
+    private const decimal PercentOfPar = 100m;
+
+    /// <summary>The start of the ISO 10962 CFI of a financial future on a debt instrument.</summary>
+    private const string DebtFuture = "FFD";
+
+    // Where a DBN version 3 definition keeps the fields the catalog reads raw.
+    private const int MinPriceIncrementAt = 24;
+    private const int UnitOfMeasureQtyAt = 80;
+    private const int CurrencyAt = 224;
+    private const int CurrencyLength = 4;
+    private const int CfiAt = 346;
+    private const int CfiLength = 7;
+    private const int UnitOfMeasureAt = 360;
+    private const int UnitOfMeasureLength = 31;
+
     private const string StatusSchema = "status";
     private const string StatisticsSchema = "statistics";
     private const string BarSchema = "ohlcv-1s";
@@ -366,8 +390,7 @@ public sealed class Catalog
             if (DbnRecord.Decode(raw) is not DefinitionRecord { InstrumentClass: DefinitionRecord.Future } definition)
                 continue;
 
-            var tickRaw = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(raw[24..]);
-            var unitRaw = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(raw[80..]);
+            var tickRaw = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(raw.AsSpan(MinPriceIncrementAt));
 
             if (tickRaw is <= 0 or DbnPrice.Undefined)
                 continue;
@@ -377,7 +400,7 @@ public sealed class Catalog
                 InstrumentId = definition.InstrumentId,
                 Symbol = definition.RawSymbol,
                 TickRaw = tickRaw,
-                TickValue = unitRaw == DbnPrice.Undefined ? 0 : tickRaw / RawUnits * (unitRaw / RawUnits),
+                TickValue = TickValueOf(raw, tickRaw),
                 Year = definition.MaturityYear,
                 Month = definition.MaturityMonth,
                 FirstTrade = (long)definition.Activation,
@@ -387,6 +410,38 @@ public sealed class Catalog
 
         return contracts;
     }
+
+    /// <summary>
+    /// What one tick is worth: the tick times what one point of the price is worth. For a price per unit,
+    /// a point is worth the contract's size in those units, such as $50 for ES's index point, and $1,000
+    /// for CL's dollar a barrel on 1,000 barrels. For a price as a <see cref="PercentOfPar"/> it is worth
+    /// the face over 100. Zero when the definition gives no size.
+    /// </summary>
+    /// <remarks>
+    /// The definition's <c>min_price_increment_amount</c> is not used: CME's values there are not what a
+    /// tick is worth, such as 0.125 for ES and 0.001 for ZN.
+    /// </remarks>
+    private static decimal TickValueOf(ReadOnlySpan<byte> definition, long tickRaw)
+    {
+        var sizeRaw = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(definition[UnitOfMeasureQtyAt..]);
+
+        if (sizeRaw == DbnPrice.Undefined)
+            return 0;
+
+        var point = sizeRaw / RawUnits;
+
+        return tickRaw / RawUnits * (IsPricedPercentOfPar(definition) ? point / PercentOfPar : point);
+    }
+
+    /// <summary>
+    /// True when a contract is priced as a <see cref="PercentOfPar"/>: a future on a debt instrument
+    /// (ISO 10962 CFI <c>FFD…</c>) whose unit of measure is the currency it is priced in, so that its size
+    /// is a face amount, such as ZN's $100,000.
+    /// </summary>
+    private static bool IsPricedPercentOfPar(ReadOnlySpan<byte> definition) =>
+        DbnMetadata.Text(definition.Slice(CfiAt, CfiLength)).StartsWith(DebtFuture, StringComparison.Ordinal)
+        && DbnMetadata.Text(definition.Slice(UnitOfMeasureAt, UnitOfMeasureLength))
+            == DbnMetadata.Text(definition.Slice(CurrencyAt, CurrencyLength));
 
     private static async Task<Dictionary<uint, List<TradingSpan>>> SpansAsync(DbnArchive archive, string root,
         Dictionary<uint, CatalogContract> contracts, CancellationToken cancel)

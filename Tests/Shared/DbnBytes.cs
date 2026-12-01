@@ -112,9 +112,12 @@ internal static class DbnBytes
     public static ulong Utc(int year, int month, int day, int hour, int minute = 0, int second = 0) =>
         (ulong)(new DateTimeOffset(year, month, day, hour, minute, second, TimeSpan.Zero) - DateTimeOffset.UnixEpoch).Ticks * 100;
 
-    /// <summary>A version 3 <c>definition</c> with the fields DbnSync reads; the rest are zeros.</summary>
+    /// <summary>A version 3 <c>definition</c> with the fields DbnSuite reads; the rest are zeros.</summary>
+    /// <param name="unitOfMeasureQuantity">The contract's size in <paramref name="unitOfMeasure"/>, in units of 1e-9.</param>
+    /// <param name="cfi">The ISO 10962 classification, such as <c>FFIXSX</c> for a future on an index.</param>
     public static byte[] Definition(uint instrument, ulong tsEvent, string rawSymbol, string asset, char instrumentClass,
-        long tickSize, ulong activation, ulong expiration, ushort maturityYear, byte maturityMonth, ulong? tsRecv = null)
+        long tickSize, ulong activation, ulong expiration, ushort maturityYear, byte maturityMonth, ulong? tsRecv = null,
+        string unitOfMeasure = "", long unitOfMeasureQuantity = 0, string currency = "", string cfi = "")
     {
         var record = Header(0x13, 520, instrument, tsEvent);
 
@@ -123,9 +126,13 @@ internal static class DbnBytes
         BinaryPrimitives.WriteInt64LittleEndian(record.AsSpan(24), tickSize);
         BinaryPrimitives.WriteUInt64LittleEndian(record.AsSpan(40), expiration);
         BinaryPrimitives.WriteUInt64LittleEndian(record.AsSpan(48), activation);
+        BinaryPrimitives.WriteInt64LittleEndian(record.AsSpan(80), unitOfMeasureQuantity);
         BinaryPrimitives.WriteUInt16LittleEndian(record.AsSpan(214), maturityYear);
+        Encoding.ASCII.GetBytes(currency).CopyTo(record, 224);
         Encoding.ASCII.GetBytes(rawSymbol).CopyTo(record, 238);
         Encoding.ASCII.GetBytes(asset).CopyTo(record, 335);
+        Encoding.ASCII.GetBytes(cfi).CopyTo(record, 346);
+        Encoding.ASCII.GetBytes(unitOfMeasure).CopyTo(record, 360);
         record[487] = (byte)instrumentClass;
         record[494] = maturityMonth;
 

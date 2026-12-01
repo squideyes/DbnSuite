@@ -74,6 +74,15 @@
     alone finds it. Trade and L1 tapes exist only when <code>mbo</code> holds that contract for the whole trade date,
     and the build reports it as not held otherwise. A date with no trading writes no tape.
 </p>
+<p id="tick-value">
+    The catalog lists each contract from the archive's <code>definition</code> files, with its tick as
+    <code>TickRaw</code> and what one tick is worth in dollars as <code>TickValue</code>: the tick times what one point
+    of the price is worth. For a price per unit, a point is worth the contract's size, so ES's 0.25 at $50 a point is
+    $12.50. A future on a debt instrument sized in the currency it is priced in, such as a Treasury future, is priced
+    in points per 100 of its face, so a point is worth the face over 100: ZN's tick of 1/64 of a point on $100,000 is
+    $15.625. Catalogs built by DbnSuite 0.5.1 and earlier gave Treasury futures 100 times that, so build them again
+    with <code>tape catalog</code>.
+</p>
 <p>
     The builder writes a whole, checked file or nothing. It refuses a tape, with a clear error and no file left behind,
     when a source day is missing or damaged, a price is not on a whole tick, time runs backward, the book crosses during
