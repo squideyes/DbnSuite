@@ -230,7 +230,7 @@ public sealed class CatalogTests : IDisposable
     /// times what one point of the price is worth. For a price per unit, a point is worth the contract's
     /// size: $0.01 a barrel on 1,000 barrels of CL is $10. A Treasury future is priced in points per 100
     /// of its face, so a point is worth the face over 100: ZN's tick of 1/64 of a point on $100,000 is
-    /// 0.015625 × $1,000 = $15.625.
+    /// 0.015625 × $1,000 = $15.625, and ZT's of 1/256 on $200,000 is 0.00390625 × $2,000 = $7.8125.
     /// </summary>
     [Theory]
     [InlineData("ES", 250_000_000, "IPNT", 50, "USD", "FFIXSX", "12.5")] // 0.25 × $50 an index point
@@ -240,7 +240,14 @@ public sealed class CatalogTests : IDisposable
     [InlineData("GC", 100_000_000, "TRYOZ", 100, "USD", "FXXXSX", "10")] // $0.10 an ounce × 100 troy ounces
     [InlineData("MGC", 100_000_000, "TRYOZ", 10, "USD", "FXXXSX", "1")] // $0.10 an ounce × 10 troy ounces
     [InlineData("6E", 50_000, "EUR", 125_000, "USD", "FFCXSX", "6.25")] // $0.00005 a euro × €125,000
-    [InlineData("ZN", 15_625_000, "USD", 100_000, "USD", "FFDXSX", "15.625")] // 1/64 of a point × $100,000 / 100
+    [InlineData("ZT", 3_906_250, "USD", 200_000, "USD", "FFDXSX", "7.8125")] // 1/8 of 1/32 of a point × $200,000 / 100
+    [InlineData("Z3N", 3_906_250, "USD", 200_000, "USD", "FFDXSX", "7.8125")] // 1/8 of 1/32 × $200,000 / 100
+    [InlineData("ZF", 7_812_500, "USD", 100_000, "USD", "FFDXSX", "7.8125")] // 1/4 of 1/32 × $100,000 / 100
+    [InlineData("ZN", 15_625_000, "USD", 100_000, "USD", "FFDXSX", "15.625")] // 1/2 of 1/32 × $100,000 / 100
+    [InlineData("TN", 15_625_000, "USD", 100_000, "USD", "FFDXSX", "15.625")] // 1/2 of 1/32 × $100,000 / 100
+    [InlineData("TWE", 31_250_000, "USD", 100_000, "USD", "FFDXSX", "31.25")] // 1/32 × $100,000 / 100
+    [InlineData("ZB", 31_250_000, "USD", 100_000, "USD", "FFDXSX", "31.25")] // 1/32 × $100,000 / 100
+    [InlineData("UB", 31_250_000, "USD", 100_000, "USD", "FFDXSX", "31.25")] // 1/32 × $100,000 / 100
     public async Task ATickIsWorthWhatTheExchangeSays(string root, long tickRaw, string unit, long size, string currency,
         string cfi, string worth)
     {

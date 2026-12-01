@@ -20,10 +20,11 @@ versions follow [Semantic Versioning](https://semver.org).
   priced in points per 100 of its face, and the catalog counted a point as the
   whole $100,000 face. A future on a debt instrument (CFI `FFD…`) sized in the
   currency it is priced in now has a point worth its face over 100. That puts
-  ZN right, and should do the same for CBOT's other Treasury futures, such as
-  ZT, ZF, TN, ZB and UB, though only ZN's definitions were checked. Every other
-  root keeps the value it had. **Catalogs built before this release keep the wrong value for
-  Treasury futures until rebuilt** with `dbnf tape catalog <root>`. DbnSpool
+  right every CBOT Treasury future: ZT, Z3N, ZF, ZN, TN, TWE, ZB and UB, whose
+  definitions since 2020 all have that form and now give CME's tick values.
+  Every other root keeps the value it had. **Catalogs built before this
+  release keep the wrong value for Treasury futures until rebuilt** with
+  `dbnf tape catalog <root>`. DbnSpool
   builds a root's catalog again whenever the archive brings it a new day, so
   a tape store's catalogs are right after its first such pass on this release,
   and `dbnf tape pull` then brings them down.
