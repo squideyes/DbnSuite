@@ -397,6 +397,10 @@ dbnf tape build ES --tapes tapes --from 2026-10-05 --to 2026-10-30
 dbnf tape verify ES --tapes tapes --from 2026-10-05 --to 2026-10-30
 ```
 
+The catalog gives each contract's tick value in dollars. Catalogs built by
+DbnSuite 0.5.1 and earlier give Treasury futures, such as ZN, a tick value 100
+times CME's, so rebuild those with `dbnf tape catalog <root>`.
+
 DbnSuite.Client replays them in `DbnSuite.Client.Tape`, with nothing allocated per event.
 Tapes are derived from data licensed to you, so keep them in private storage you
 control and never commit one. See the [DbnTape docs](https://dbnsuite.squideyes.com/docs/dbntape)
