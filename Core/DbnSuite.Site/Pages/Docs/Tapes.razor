@@ -80,8 +80,9 @@
     of the price is worth. For a price per unit, a point is worth the contract's size, so ES's 0.25 at $50 a point is
     $12.50. A future on a debt instrument sized in the currency it is priced in, such as a Treasury future, is priced
     in points per 100 of its face, so a point is worth the face over 100: ZN's tick of 1/64 of a point on $100,000 is
-    $15.625. Catalogs built by DbnSuite 0.5.1 and earlier gave Treasury futures 100 times that, so build them again
-    with <code>tape catalog</code>.
+    $15.625. Catalogs built by DbnSuite 0.5.1 and earlier gave Treasury futures 100 times CME's tick value, so build
+    them again with <code>dbnf tape catalog &lt;root&gt;</code>. DbnSpool rebuilds a root's catalog when the archive
+    brings it a new day, and <code>dbnf tape pull</code> then brings the new one down.
 </p>
 <p>
     The builder writes a whole, checked file or nothing. It refuses a tape, with a clear error and no file left behind,
