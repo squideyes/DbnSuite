@@ -10,7 +10,7 @@ var s3Secret = builder.AddParameter("s3-secret-key",
 // Any S3 server will do; DbnSync speaks only the S3 API. RustFS because
 // MinIO no longer publishes public images. Development pulls only what
 // appsettings.Development.json names, so the volume stays small.
-var s3 = builder.AddContainer("s3", "rustfs/rustfs", "1.0.5")
+var s3 = builder.AddContainer("s3", "rustfs/rustfs", "1.0.7")
     .WithEnvironment("RUSTFS_ACCESS_KEY", s3User)
     .WithEnvironment("RUSTFS_SECRET_KEY", s3Secret)
     .WithEnvironment("RUSTFS_CONSOLE_ENABLE", "true")

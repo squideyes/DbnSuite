@@ -14,7 +14,7 @@ namespace DbnSuite.Tests.Client;
 /// <summary>The library's reads against a real S3 server, laid out as the worker writes it.</summary>
 public sealed class S3ObjectStoreTests : IAsyncLifetime
 {
-    private const string Image = "rustfs/rustfs:1.0.5";
+    private const string Image = "rustfs/rustfs:1.0.7";
     private const string AccessKey = "dbnsync-tests";
     private const string SecretKey = "dbnsync-tests-secret";
     private const string WrongSecret = "not-the-secret";
