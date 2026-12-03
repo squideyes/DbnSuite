@@ -18,7 +18,7 @@ namespace DbnSuite.Tests.Sync.Data;
 /// <summary>Against a real S3 server, since pagination and checksums are where stores differ.</summary>
 public sealed class S3ArchiveStoreTests : IAsyncLifetime
 {
-    private const string Image = "rustfs/rustfs:1.0.5";
+    private const string Image = "rustfs/rustfs:1.0.7";
     private const string AccessKey = "dbnsync-tests";
     private const string SecretKey = "dbnsync-tests-secret";
     private const string Bucket = "dbn";
