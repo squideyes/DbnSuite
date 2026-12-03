@@ -6,7 +6,7 @@ DbnClient and DbnFetch. Breaking changes come first in each
 release. The format follows [Keep a Changelog](https://keepachangelog.com), and
 versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.6.0 (2026-12-02)
 
 ### Added
 
