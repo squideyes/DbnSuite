@@ -6,6 +6,13 @@ DbnClient and DbnFetch. Breaking changes come first in each
 release. The format follows [Keep a Changelog](https://keepachangelog.com), and
 versions follow [Semantic Versioning](https://semver.org).
 
+## 0.6.1 (2026-12-02)
+
+### Changed
+
+- **AWS S3 SDK 4.1.3.1.** `DbnSuite.Client` now depends on AWSSDK.S3 4.1.3.1,
+  up from 4.1.2. Nothing else in either package changed.
+
 ## 0.6.0 (2026-12-02)
 
 ### Added
