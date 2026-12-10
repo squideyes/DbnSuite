@@ -79,6 +79,12 @@ public static class ExportCommand
                     $"Not in the archive, so left out: {string.Join(", ", summary.MissingDays.Select(Text.Day))} (UTC days).")).ConfigureAwait(false);
             }
 
+            if (summary.PartialTradeDates.Count > 0)
+            {
+                await session.Error.WriteLineAsync(Text.Invariant(
+                    $"Left out whole, since the archive holds only part of their sessions: {TradeDates(summary.PartialTradeDates)}.")).ConfigureAwait(false);
+            }
+
             await session.Out.WriteLineAsync(summary.Files.Count == 0
                 ? "Nothing matched, so no files were written."
                 : Text.Invariant($"Wrote {Text.Count(summary.Rows)} rows to {summary.Files.Count} files in {clock.Elapsed.TotalSeconds:0.0} s, in {Path.GetFullPath(r.Output)}")).ConfigureAwait(false);
@@ -275,4 +281,12 @@ public static class ExportCommand
 
         return new Error($"input.bad_{what}", $"\"{text}\" is not a valid {what}; use {string.Join(", ", choices.Select(c => c.Name))}.");
     }
+
+    /// <summary>Trade dates for a message: each one when there are a few, or how many and from when to when.</summary>
+    internal static string TradeDates(IReadOnlyList<DateOnly> dates) => dates.Count switch
+    {
+        1 => $"trade date {Text.Day(dates[0])}",
+        <= 6 => $"trade dates {string.Join(", ", dates.Select(Text.Day))}",
+        _ => Text.Invariant($"{dates.Count} trade dates, from {Text.Day(dates[0])} to {Text.Day(dates[^1])}")
+    };
 }

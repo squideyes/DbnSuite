@@ -110,6 +110,11 @@
     </table>
 </div>
 <p>Note that <code>Zone</code> defaults to UTC in the library, where <code>dbnf</code> defaults to Chicago.</p>
+<p>
+    The <code>ExportSummary</code> it returns names the UTC days the archive lacks in <code>MissingDays</code>, and in
+    <code>PartialTradeDates</code> the trade dates left out whole because the archive ends partway through their
+    session, as it does through the session under way.
+</p>
 
 <h2 id="rolls">Rolls and contracts</h2>
 <CodeBlock Title="C#" Text="@Rolls" />

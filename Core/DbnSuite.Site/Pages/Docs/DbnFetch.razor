@@ -122,6 +122,11 @@
     and it reads the UTC days that covers. Trading stops at 16:00, but settlement and status messages land in the
     hour after it, so records stamped 16:00 to 17:00 count to the trade date that just closed.
 </p>
+<p>
+    The archive runs about a day behind, so it holds only the first hours of the session under way. That trade date is
+    left out whole, rather than written in part, and <code>dbnf</code> names it. Run the same export once the archive
+    has the next UTC day, and it's there.
+</p>
 <h3 id="symbols">Symbols</h3>
 <div class="table">
     <table>

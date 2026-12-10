@@ -59,5 +59,13 @@ public sealed record ExportRequest
 }
 
 /// <summary>What an export did.</summary>
+/// <param name="MissingDays">UTC days in the range that the archive holds no file for.</param>
 public sealed record ExportSummary(IReadOnlyList<string> Files, long Rows, IReadOnlyList<DateOnly> MissingDays,
-    IReadOnlyList<Roll> Rolls);
+    IReadOnlyList<Roll> Rolls)
+{
+    /// <summary>
+    /// Trade dates left out because the archive ends partway through their
+    /// session, as it does through the session under way.
+    /// </summary>
+    public IReadOnlyList<DateOnly> PartialTradeDates { get; init; } = [];
+}
