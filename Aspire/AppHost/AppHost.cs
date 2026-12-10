@@ -20,7 +20,7 @@ var s3 = builder.AddContainer("s3", "rustfs/rustfs", "1.0.7")
     .WithVolume("dbnsync-s3", "/data");
 
 // Aspire's Seq integration defaults to an older Seq; match what Deploy runs.
-var seq = builder.AddSeq("seq").WithImageTag("2026.1.17526").WithDataVolume();
+var seq = builder.AddSeq("seq").WithImageTag("2026.2.17775").WithDataVolume();
 
 builder.AddDotnetProject("dbnsync", "../../Core/DbnSuite.Sync.Worker/DbnSuite.Sync.Worker.csproj")
     .WithEnvironment("Databento__ApiKey", databentoKey)
