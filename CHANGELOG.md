@@ -6,6 +6,21 @@ DbnClient and DbnFetch. Breaking changes come first in each
 release. The format follows [Keep a Changelog](https://keepachangelog.com), and
 versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- **`ExportSummary.PartialTradeDates`** names the trade dates an export left
+  out whole because the archive ends partway through their session.
+
+### Fixed
+
+- **An export no longer ends with part of a session.** The archive runs about a
+  day behind, so it holds only the first hour or two of the session under way,
+  from 17:00 Chicago time to midnight UTC. `dbnf export` and `Exporter` used to
+  write those bars as though they were the whole trade date. Now they leave it out and say
+  which trade date they left out.
+
 ## 0.6.1 (2026-12-02)
 
 ### Changed

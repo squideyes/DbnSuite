@@ -139,6 +139,14 @@ public sealed class Exporter(DbnArchive archive)
             rows.Clear();
         }
 
+        var listed = await archive.ListDaysAsync(request.Schema, symbol.Root, cancel).ConfigureAwait(false);
+
+        if (!listed.IsSuccess)
+            return listed.Error!;
+
+        // The archive runs a day behind, so the session under way would be written in part: it is left out whole.
+        var partial = PartialTradeDates(request.TradeDates, listed.Value.Count == 0 ? null : listed.Value[^1].Day);
+
         await using (files.ConfigureAwait(false))
         {
             var utcDays = Sessions.UtcDays(request.TradeDates);
@@ -192,6 +200,9 @@ public sealed class Exporter(DbnArchive archive)
                     var id = DbnRecord.InstrumentOf(raw.Span);
 
                     var accepted = request.Sessions.Accept(DbnRecord.IndexTimeOf(raw.Span));
+
+                    if (accepted is { } begun && partial.Contains(begun))
+                        accepted = null;
 
                     if (wanted is not null)
                     {
@@ -291,7 +302,34 @@ public sealed class Exporter(DbnArchive archive)
             await files.CompleteAsync().ConfigureAwait(false);
         }
 
-        return new ExportSummary(files.Files, files.Rows, missing, schedule?.Rolls ?? []);
+        return new ExportSummary(files.Files, files.Rows, missing, schedule?.Rolls ?? [])
+        {
+            PartialTradeDates = [.. partial.Order()]
+        };
+    }
+
+    /// <summary>
+    /// The weekday trade dates of a span whose session, 17:00 Chicago the day
+    /// before to 16:00, starts on or before the last UTC day the archive holds
+    /// (a file or an empty marker) but ends after it.
+    /// </summary>
+    internal static HashSet<DateOnly> PartialTradeDates(DateSpan tradeDates, DateOnly? lastHeld)
+    {
+        var partial = new HashSet<DateOnly>();
+
+        if (lastHeld is not { } last)
+            return partial;
+
+        for (var date = tradeDates.From; date <= tradeDates.To; date = date.AddDays(1))
+        {
+            var starts = DateOnly.FromDateTime(Sessions.SessionStart(date).UtcDateTime);
+            var ends = DateOnly.FromDateTime(Sessions.SessionEnd(date).UtcDateTime);
+
+            if (Sessions.FirstTradeDate(date) == date && starts <= last && last < ends)
+                partial.Add(date);
+        }
+
+        return partial;
     }
 
     /// <summary>

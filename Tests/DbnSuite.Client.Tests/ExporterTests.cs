@@ -607,6 +607,7 @@ public sealed class ExporterTests : IDisposable
         folder.Add(Mbo, Es, October.AddDays(-1),
             DbnBytes.Mbo(FrontNumber, sessionOpen, justBefore, 100 * Nano, 1, 'A', 'B', 1, MboRecord.LastFlag),
             DbnBytes.Mbo(FrontNumber, justBefore, sessionOpen, 100 * Nano, 2, 'A', 'B', 2, MboRecord.LastFlag));
+        folder.AddEmpty(Mbo, Es, October);
 
         var summary = await Export(Ask(Mbo, Front, October, October) with { Columns = ["order_id"] });
 
@@ -1061,6 +1062,36 @@ public sealed class ExporterTests : IDisposable
         (await AllLines(summary))[0].ShouldBe(["close", "101"]);
     }
 
+    [Fact]
+    public async Task A_session_the_archive_holds_only_the_start_of_is_left_out_whole()
+    {
+        Define(Dec(9));
+        folder.Add(Ohlcv, Es, Dec(9), Bar(FrontNumber, Morning(Dec(9)), 100), Bar(FrontNumber, At(Dec(9), 23, 30), 101));
+
+        var summary = await Export(Ask(Ohlcv, Front, Dec(9), Dec(10)) with { Columns = [Close] });
+
+        (await AllLines(summary)).ShouldHaveSingleItem().ShouldBe(["close", "100"]);
+        summary.PartialTradeDates.ShouldBe([Dec(10)]);
+    }
+
+    [Theory]
+    [InlineData(9, 10)]
+    [InlineData(10, 11)]
+    [InlineData(11, null)]
+    [InlineData(12, null)]
+    [InlineData(13, 14)]
+    [InlineData(18, null)]
+    public void The_partial_session_is_the_one_open_when_the_archive_ends(int lastHeld, int? partial)
+    {
+        var found = Exporter.PartialTradeDates(new DateSpan(Dec(1), Dec(17)), Dec(lastHeld));
+
+        found.ShouldBe(partial is { } day ? [Dec(day)] : []);
+    }
+
+    [Fact]
+    public void An_empty_archive_has_no_partial_session() =>
+        Exporter.PartialTradeDates(new DateSpan(Dec(1), Dec(17)), null).ShouldBeEmpty();
+
     public static TheoryData<string, string, string?, string?, OutputFormat, string?, string> Refusals() => new()
     {
         { Mbo, "ES.v.0", null, null, OutputFormat.Csv, null, "input.bad_series" },
@@ -1346,6 +1377,7 @@ public sealed class ExporterTests : IDisposable
             Stat(FrontNumber, At(October, 21), Early),
             Stat(FrontNumber, At(October, 22, 0, 1), NextSession),
             Stat(FrontNumber, At(October, 21, 59), Late));
+        folder.AddEmpty(Statistics, Es, after);
 
         var summary = await Export(Ask(Statistics, Front, October, after) with { Columns = ["quantity"] });
 
