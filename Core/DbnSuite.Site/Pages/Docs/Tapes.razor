@@ -124,7 +124,9 @@
     before the trade date and closes at 16:00 on it, each within five minutes. Halts inside the session, such as a
     limit halt, don't count against it. Holidays, early closes and late opens are left out whole, for every contract of
     the root, so every tape day is alike and any session a run deals is a whole one. About one trade date in thirty is
-    left out, and the rule is the same for every root, though their holiday hours differ.
+    left out, and the rule is the same for every root, though their holiday hours differ. Until November 2015, CME
+    kept trading thinly after the 16:00 close, to 16:15 or 16:30. A tape still ends at 16:00, so every year's
+    sessions are alike, and that trading is left out.
 </p>
 <p>
     The catalog keeps the dates left out, since their settlements still count for rolls. <code>Catalog.FullDays</code>
@@ -223,7 +225,7 @@
             <tr><td>Crossed book</td><td>No crossed or locked quote appears during trading.</td></tr>
             <tr><td>File boundary</td><td>The top of book is unchanged across the 00:00 UTC snapshot, or the difference is reported.</td></tr>
             <tr><td>Date has a session</td><td>No date the archive traded on is missing from the catalog's sessions.</td></tr>
-            <tr><td>Source inside session</td><td>Everything the archive's bars traded on the date lies inside its session, so the tape lost none of it. Bars a receive clock puts just before the open are reported.</td></tr>
+            <tr><td>Source inside session</td><td>Everything the archive's bars traded on the date lies inside its session, so the tape lost none of it. Bars a receive clock puts just before the open are reported, as are bars traded after the close, which the tape leaves out.</td></tr>
             <tr><td>Sessions (per kind)</td><td>Every tape's events fall inside its session, and no trade falls in a stated break.</td></tr>
             <tr><td>RTH marks</td><td>Starting at the mark gives exactly the events of decoding from the start and filtering by time.</td></tr>
             <tr><td>Bar streams</td><td>Every spec equals what <code>BarBuilder</code> makes from the same bars.</td></tr>

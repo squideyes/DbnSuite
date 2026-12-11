@@ -6,6 +6,16 @@ DbnClient and DbnFetch. Breaking changes come first in each
 release. The format follows [Keep a Changelog](https://keepachangelog.com), and
 versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Fixed
+
+- **Tapes are made for trade dates before November 2015.** Until then, CME kept
+  trading after the 16:00 close, to 16:15 or 16:30. A tape ends at 16:00 and leaves
+  that trading out, but `TapeProof`'s "Source inside session" check failed on it, so
+  DbnSpool left about 1,200 dates unmade for each root traded then. The check now
+  reports how many bars were left out after the close, as it does for bars before the open.
+
 ## 0.7.1 (2026-12-10)
 
 ### Fixed
