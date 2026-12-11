@@ -181,10 +181,13 @@ public sealed class Tape
                 return (Micros(firstDay, window.From), Micros(sameDay ? firstDay : firstDay.AddDays(1), window.To));
 
             default:
-                // A delayed open keeps the day's usual grid, so bars line up with every other day's.
+                // A delayed open keeps the day's usual grid, so bars line up with every other day's. A close
+                // stamped after 16:00, as CME's often were from 2015 to 2018, ends the last bar at 16:00 as
+                // BarBuilder does; an early close still ends it early.
                 var usual = (Sessions.SessionStart(Header.TradeDate) - DateTimeOffset.UnixEpoch).Ticks / TimeSpan.TicksPerMicrosecond;
+                var usualClose = (Sessions.SessionEnd(Header.TradeDate) - DateTimeOffset.UnixEpoch).Ticks / TimeSpan.TicksPerMicrosecond;
 
-                return (Math.Min(usual, Header.OpenTime / NanosPerMicro), Header.CloseTime / NanosPerMicro);
+                return (Math.Min(usual, Header.OpenTime / NanosPerMicro), Math.Min(usualClose, Header.CloseTime / NanosPerMicro));
         }
     }
 
