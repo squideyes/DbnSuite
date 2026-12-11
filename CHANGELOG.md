@@ -6,6 +6,16 @@ DbnClient and DbnFetch. Breaking changes come first in each
 release. The format follows [Keep a Changelog](https://keepachangelog.com), and
 versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Fixed
+
+- **A tape's bar that 16:00 cuts short now ends at 16:00.** From 2015 to 2018, CME
+  often stamped the session's close a few milliseconds after 16:00. `Tape.Bars` ended
+  that bar at the stamped time, where `BarBuilder` ends it at 16:00, so DbnSpool's
+  proof refused those dates' tapes and left them unmade. A session that closed early
+  still ends its last bar at the real close.
+
 ## 0.7.0 (2026-12-10)
 
 ### Added

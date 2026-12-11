@@ -172,7 +172,9 @@
     <li><strong>Time bars</strong> count from the window's open, so the first 5-minute RTH ES bar opens at 08:30.</li>
     <li><strong>No look-ahead:</strong> a bar is delivered at its end time. <code>Forming</code> shows the bar so far, and <code>Step</code> moves one second at a time.</li>
     <li><strong>No bar spans two tapes:</strong> a tape's bars end with it, so none spans two trade dates or two contracts.</li>
-    <li><strong>The last bar can be short,</strong> when a session ends part way through it. <code>IsShort</code> says so.</li>
+    <li><strong>The last bar can be short,</strong> when a session ends part way through it. <code>IsShort</code> says so. In ETH the
+    bar that 16:00 cuts ends at 16:00, as <code>BarBuilder</code>'s does, even when CME stamped the close a few
+    milliseconds late, as it often did from 2015 to 2018. A session that closed early ends its last bar at the real close.</li>
     <li><strong>Empty periods</strong> give no bar, unless you pass <code>fillGaps: true</code>.</li>
 </ul>
 

@@ -10,6 +10,7 @@ public sealed class BarStreamTests
 {
     private const long Second = TapeFixture.MicrosPerSecond;
     private const long Minute = 60 * Second;
+    private const long FourMillis = 4_000;
     private const int Price = 30_000;
     private const decimal TickSize = 0.25m;
     private const long RthOpen = TapeFixture.OpenMicros + 15 * 3_600 * Second + 30 * Minute;
@@ -96,6 +97,48 @@ public sealed class BarStreamTests
 
         bars.MoveNext().ShouldBeTrue();
         bars.Start.ShouldBe(TapeFixture.OpenMicros + 119 * Second);
+    }
+
+    [Theory]
+    [InlineData("7s")]
+    [InlineData("13m")]
+    [InlineData("4h")]
+    [InlineData("1d")]
+    public async Task ACloseStampedAfter1600EndsTheLastBarAt1600(string size)
+    {
+        var late = TapeFixture.Info(basePrice: Price) with { CloseTime = (TapeFixture.CloseMicros + FourMillis) * TapeFixture.NanosPerMicro };
+        var bars = new List<S1CursorTests.Bar>
+        {
+            new(TapeFixture.OpenMicros, Price, Price, Price, Price, 1),
+            new(TapeFixture.CloseMicros - 2 * Second, Price, Price + 1, Price, Price + 1, 2)
+        };
+        var writer = new S1Writer(late);
+
+        foreach (var bar in bars)
+            writer.Add(bar.Time, bar.Open, bar.High, bar.Low, bar.Close, bar.Volume);
+
+        var tape = await TapeFixture.RoundTripAsync(writer);
+
+        var streamed = Stream(tape, Spec(size), Window.Eth);
+
+        streamed[^1].End.ShouldBe(TapeFixture.CloseMicros);
+        streamed[^1].IsShort.ShouldBe(size != "1d");
+        Same(streamed, Built(Spec(size), SessionKind.Eth, bars));
+    }
+
+    [Fact]
+    public async Task AnEarlyCloseStillEndsTheLastBarEarly()
+    {
+        var early = TapeFixture.Info(basePrice: Price) with { CloseTime = (TapeFixture.CloseMicros - 3 * Minute) * TapeFixture.NanosPerMicro };
+        var writer = new S1Writer(early);
+
+        writer.Add(TapeFixture.CloseMicros - 5 * Minute, Price, Price, Price, Price, 1);
+
+        var tape = await TapeFixture.RoundTripAsync(writer);
+
+        var streamed = Stream(tape, Spec("13m"), Window.Eth);
+
+        streamed.ShouldHaveSingleItem().End.ShouldBe(TapeFixture.CloseMicros - 3 * Minute);
     }
 
     [Fact]
