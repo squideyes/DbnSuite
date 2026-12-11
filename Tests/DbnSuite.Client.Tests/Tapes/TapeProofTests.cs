@@ -7,6 +7,7 @@ public sealed class TapeProofTests : IDisposable
 {
     private const string Ohlcv = "ohlcv-1s";
     private const string BarStreams = "Bar streams S1";
+    private const string SourceInsideSession = "Source inside session";
     private const uint ContractId = 11;
     private const long Price = TapeFixture.BasePrice * TapeFixture.TickRaw;
     private const long NanosPerMilli = 1_000_000;
@@ -49,6 +50,21 @@ public sealed class TapeProofTests : IDisposable
         results.Single(r => r.Check == BarStreams).ShouldSatisfyAllConditions(
             r => r.Passed.ShouldBeTrue(),
             r => r.Detail.ShouldBeNull());
+    }
+
+    [Fact]
+    public async Task TradingAfterThe1600CloseIsLeftOutOfTheTapeAndReported()
+    {
+        // Until November 2015, CME kept trading after the 16:00 close, to 16:15 or 16:30.
+        var afternoon = (ulong)(TapeFixture.CloseSeconds - 30 * 60) * TapeFixture.NanosPerSecond;
+        var afterClose = (ulong)(TapeFixture.CloseSeconds + 10 * 60) * TapeFixture.NanosPerSecond;
+        archive.Add(Ohlcv, TapeFixture.Root, TradeDate, Bar(afternoon), Bar(afterClose), Bar(afterClose + TapeFixture.NanosPerSecond));
+        var catalog = CatalogClosingLate(0);
+
+        var results = await ProveAsync(catalog);
+
+        results.ShouldAllBe(r => r.Passed);
+        results.Single(r => r.Check == SourceInsideSession).Detail.ShouldBe("2 bars traded after the close are left out");
     }
 
     public void Dispose()
