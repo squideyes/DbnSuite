@@ -189,8 +189,10 @@ public sealed class TapeProof(DbnArchive archive, Catalog catalog, string tapeRo
 
     /// <summary>
     /// Everything the source traded on the date must lie in its session, or the tape lost it.
-    /// The only allowance is the receive clock's lead, which can put a session's first
-    /// seconds before its open. Those bars are reported, because the tape does not hold them.
+    /// There are two allowances, and the bars they cover are reported, because the tape does
+    /// not hold them. The receive clock's lead can put a session's first seconds before its
+    /// open. And until November 2015, CME kept trading after the 16:00 close, to 16:15 or
+    /// 16:30; the tape's session ends at the close, so that trading is left out.
     /// </summary>
     private static ProofResult SourceCovered(CatalogContract contract, DateOnly tradeDate, SessionDay session, Tape? tape, List<SecondBar> bars, long lead)
     {
@@ -200,6 +202,7 @@ public sealed class TapeProof(DbnArchive archive, Catalog catalog, string tapeRo
         var open = session.Open / NanosPerSecond;
         var close = session.Close / NanosPerSecond;
         var early = 0;
+        var late = 0;
         var inside = 0;
 
         foreach (var bar in bars)
@@ -210,9 +213,8 @@ public sealed class TapeProof(DbnArchive archive, Catalog catalog, string tapeRo
                 continue;
 
             if (bar.Second > close)
-                return Fail(contract, check, $"a source bar at {bar.Second} is after the close");
-
-            if (bar.Second >= open)
+                late++;
+            else if (bar.Second >= open)
                 inside++;
             else if (nanos + slack >= session.Open)
                 early++;
@@ -223,9 +225,17 @@ public sealed class TapeProof(DbnArchive archive, Catalog catalog, string tapeRo
         if (inside > 0 && tape is null)
             return Fail(contract, check, $"{inside:N0} source bars, and no S1 tape");
 
-        return early == 0
+        var reported = new List<string>();
+
+        if (early > 0)
+            reported.Add($"{early:N0} bars precede the open by the receive clock's lead of {lead:N0} ns");
+
+        if (late > 0)
+            reported.Add($"{late:N0} bars traded after the close are left out");
+
+        return reported.Count == 0
             ? Pass(contract, check)
-            : new ProofResult(contract.Symbol, check, true, $"{early:N0} bars precede the open by the receive clock's lead of {lead:N0} ns");
+            : new ProofResult(contract.Symbol, check, true, string.Join("; ", reported));
     }
 
     private static ProofResult S1AgainstSource(CatalogContract contract, SessionDay session, Tape tape, List<SecondBar> bars)
