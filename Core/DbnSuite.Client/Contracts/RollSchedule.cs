@@ -136,7 +136,8 @@ public sealed class RollSchedule
             return listed.Error!;
 
         var outrights = listed.Value.Where(c => !c.IsSpread && c.Expiration is not null).ToList();
-        var byId = outrights.ToDictionary(c => c.InstrumentId);
+        // CME reuses an expired contract's id, so an id can name two contracts; on any date only one of them is live.
+        var ids = outrights.Select(c => c.InstrumentId).ToHashSet();
         var calendar = CalendarRule.For(series.Root).WithDays(rollDays);
         var walkFrom = tradeDates.From.AddDays(-Lookback);
         var days = new DateSpan(walkFrom.AddDays(-Lookback), tradeDates.To);
@@ -146,9 +147,9 @@ public sealed class RollSchedule
 
         try
         {
-            statistics = await StatisticsAsync(archive, series.Root, days, byId, progress, cancel).ConfigureAwait(false);
+            statistics = await StatisticsAsync(archive, series.Root, days, ids, progress, cancel).ConfigureAwait(false);
             volumes = series.Rule == 'v'
-                ? await VolumesAsync(archive, series.Root, days, byId, progress, cancel).ConfigureAwait(false)
+                ? await VolumesAsync(archive, series.Root, days, ids, progress, cancel).ConfigureAwait(false)
                 : [];
         }
         catch (ArchiveException e)
@@ -189,7 +190,7 @@ public sealed class RollSchedule
             picks.CopyTo(currents, 0);
 
             // A change on the first date adjusts nothing asked for, so it is no roll of this span.
-            if (date > tradeDates.From && current is not null && pick.InstrumentId != current.InstrumentId)
+            if (date > tradeDates.From && current is not null && pick != current)
             {
                 var (f, t) = statistics.Settlements(current.InstrumentId, pick.InstrumentId, opens);
 
@@ -247,13 +248,13 @@ public sealed class RollSchedule
             .Select(v => v.Value).FirstOrDefault() ?? [];
 
     private static async Task<Dictionary<DateOnly, Dictionary<uint, decimal>>> VolumesAsync(DbnArchive archive, string root,
-        DateSpan days, Dictionary<uint, Contract> outrights, IProgress<long>? progress, CancellationToken cancel)
+        DateSpan days, HashSet<uint> outrights, IProgress<long>? progress, CancellationToken cancel)
     {
         var volumes = new Dictionary<DateOnly, Dictionary<uint, decimal>>();
 
         await foreach (var record in RecordsAsync(archive, "ohlcv-1s", root, days, progress, cancel).ConfigureAwait(false))
         {
-            if (record is not OhlcvRecord bar || !outrights.ContainsKey(bar.InstrumentId))
+            if (record is not OhlcvRecord bar || !outrights.Contains(bar.InstrumentId))
                 continue;
 
             var date = Sessions.TradeDate(bar.TsEvent);
@@ -268,13 +269,13 @@ public sealed class RollSchedule
     }
 
     private static async Task<StatisticSeries> StatisticsAsync(DbnArchive archive, string root, DateSpan days,
-        Dictionary<uint, Contract> outrights, IProgress<long>? progress, CancellationToken cancel)
+        HashSet<uint> outrights, IProgress<long>? progress, CancellationToken cancel)
     {
         var series = new StatisticSeries();
 
         await foreach (var record in RecordsAsync(archive, "statistics", root, days, progress, cancel).ConfigureAwait(false))
         {
-            if (record is StatRecord s && outrights.ContainsKey(s.InstrumentId) && s.StatType is SettlementPrice or OpenInterest)
+            if (record is StatRecord s && outrights.Contains(s.InstrumentId) && s.StatType is SettlementPrice or OpenInterest)
                 series.Add(s);
         }
 

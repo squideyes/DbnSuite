@@ -38,7 +38,7 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
     /// Names the rules the shelf is kept to. Changing it makes every root's next pass run, and so
     /// enforce them, even when the archive itself has not changed.
     /// </summary>
-    private const string Rules = "one-contract";
+    private const string Rules = "one-contract-as-held";
 
     private const string MboSchema = "mbo";
     private const string DayFormat = "yyyy-MM-dd";
@@ -121,7 +121,8 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
 
         var spooled = 0;
         var failed = 0;
-        var removal = await RemoveExcludedAsync(catalog.Value, ledger, cancel).ConfigureAwait(false);
+        var removal = await RemoveExcludedAsync(catalog.Value, ledger, cancel).ConfigureAwait(false)
+            ?? await RemoveChangedAsync(catalog.Value, ledger, cancel).ConfigureAwait(false);
 
         await shelf.PutBytesAsync(key, ledger.ToBytes(), cancel).ConfigureAwait(false);
 
@@ -226,6 +227,82 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
         await shelf.PutBytesAsync(key, ledger.ToBytes(), cancel).ConfigureAwait(false);
 
         return new RootResult(root, spooled, failed, Skipped: false, SetAsideProblem(root, setAside), setAside.Count, trouble, removal);
+    }
+
+    /// <summary>
+    /// Takes off the shelf the tapes, and out of the ledger the date, of every date whose held contract the
+    /// new catalog changes, so this pass makes it again with the right one. That happens when a fix changes
+    /// how contracts are chosen, as one did for the contracts CME's reused instrument ids hid. A catalog that
+    /// would change more than <see cref="MostRemovedShare"/> of the shelf's dates is not trusted: nothing is
+    /// removed, and the pass says so.
+    /// </summary>
+    /// <returns>Null, or the problem that stopped the removal.</returns>
+    private async Task<string?> RemoveChangedAsync(Catalog catalog, SpoolLedger ledger, CancellationToken cancel)
+    {
+        // The catalog the last pass saved says which contract each shelved date's tapes hold.
+        if (await SavedCatalogAsync(catalog.Root, cancel).ConfigureAwait(false) is not { } before)
+            return null;
+
+        var changed = ledger.Dates
+            .Select(d => (d.Date, Was: before.Day(d.Date), Now: catalog.Day(d.Date)))
+            .Where(d => d.Was is not null && d.Now is not null && d.Was.Held != d.Now.Held)
+            .ToList();
+
+        if (changed.Count == 0)
+            return null;
+
+        if (changed.Count > Math.Max(1, ledger.Dates.Count * MostRemovedShare))
+        {
+            var problem = $"{catalog.Root}: the catalog holds another contract than the shelf's tapes on {changed.Count} of its " +
+                $"{ledger.Dates.Count} dates, which is more than a catalog should change; nothing was removed";
+
+            logger.LogError("{Problem}", problem);
+
+            return problem;
+        }
+
+        foreach (var (date, was, now) in changed)
+        {
+            foreach (var kind in Enum.GetValues<TapeKind>())
+                await shelf.DeleteAsync(KeyOf(TapePaths.For(options.TapeFolder, engine.Dataset, kind, catalog.Root, date)), cancel).ConfigureAwait(false);
+
+            ledger.Remove(date);
+            logger.LogInformation("{Root} {Date}: tapes removed, to be made again, because they hold {Was} and the catalog now holds {Now}",
+                catalog.Root, date, was!.Held ?? "nothing", now!.Held ?? "nothing");
+        }
+
+        logger.LogInformation("{Root}: {Dates} dates whose contract changed removed from the shelf, to be made again", catalog.Root, changed.Count);
+
+        return null;
+    }
+
+    /// <summary>The catalog on the shelf, as the last pass saved it, or null when there is none or it can't be read.</summary>
+    private async Task<Catalog?> SavedCatalogAsync(string root, CancellationToken cancel)
+    {
+        var bytes = await shelf.ReadAsync(KeyOf(Catalog.PathOf(options.TapeFolder, engine.Dataset, root)), cancel).ConfigureAwait(false);
+
+        if (bytes is null)
+            return null;
+
+        Directory.CreateDirectory(options.WorkPath);
+
+        var path = Path.Combine(options.WorkPath, $"{root}.saved-catalog.{Guid.NewGuid():N}.json");
+
+        try
+        {
+            await File.WriteAllBytesAsync(path, bytes, cancel).ConfigureAwait(false);
+
+            var loaded = await Catalog.LoadAsync(path, cancel).ConfigureAwait(false);
+
+            if (!loaded.IsSuccess)
+                logger.LogWarning("{Root}: the saved catalog can't be read, so no date is checked for a changed contract: {Problem}", root, loaded.Error!.Message);
+
+            return loaded.IsSuccess ? loaded.Value : null;
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     /// <summary>

@@ -124,6 +124,8 @@
     <code>schedule.Adjuster(tradeDate, adjustment)</code> gives what a price of that date becomes, as a result: it is
     <code>Errors.NoSettlement</code> if a later roll has no gap or ratio to adjust by.
     <code>archive.ContractsAsync(root, progress, cancel)</code> lists every contract of a root from its definitions.
+    CME gives an expired contract's instrument id to a new instrument, so two contracts in the list can share an id;
+    only one of them trades at any time.
     <code>Sessions.TradeDate(nanos)</code> gives the CME trade date of a time, and <code>Sessions.RegularHours(root)</code>
     a root's regular hours.
 </p>

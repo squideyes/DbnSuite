@@ -178,7 +178,9 @@ public sealed class DbnArchive(IObjectStore store, LocalCache? cache, string dat
     /// <summary>
     /// Every contract of <paramref name="root"/> the archive's definitions
     /// name, read from the first stored day of each month and the last day,
-    /// since an exchange lists each contract for months.
+    /// since an exchange lists each contract for months. CME gives an expired
+    /// contract's instrument id to a new instrument, so one id can name two
+    /// contracts that traded years apart, such as 6EZ12 and a 2022 spread.
     /// </summary>
     public async Task<Result<IReadOnlyList<Contract>>> ContractsAsync(string root, IProgress<long>? progress,
         CancellationToken cancel)
@@ -196,7 +198,8 @@ public sealed class DbnArchive(IObjectStore store, LocalCache? cache, string dat
             .Distinct()
             .ToList();
 
-        var contracts = new Dictionary<uint, Contract>();
+        // Keyed by name as well as id, so a later instrument with a reused id doesn't replace the earlier contract.
+        var contracts = new Dictionary<(uint Id, string Symbol), Contract>();
 
         foreach (var day in sample)
         {
@@ -206,7 +209,7 @@ public sealed class DbnArchive(IObjectStore store, LocalCache? cache, string dat
                 return instruments.Error!;
 
             foreach (var (id, contract) in instruments.Value)
-                contracts[id] = contract;
+                contracts[(id, contract.Symbol)] = contract;
 
             progress?.Report(1);
         }

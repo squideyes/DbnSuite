@@ -6,6 +6,19 @@ DbnClient and DbnFetch. Breaking changes come first in each
 release. The format follows [Keep a Changelog](https://keepachangelog.com), and
 versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Fixed
+
+- **Contracts whose instrument id CME later reused are no longer lost.** CME gives
+  an expired contract's id to a new instrument. `DbnArchive.ContractsAsync` kept only
+  the last instrument for each id, so 6EZ12 and GCJ19, whose ids later went to spreads,
+  and four minor GC months, were missing from it. `RollSchedule` then skipped them, so
+  `6E.v.0` held 6EH13 from September to December 2012 and `GC.v.0` held GCM19 in
+  February and March 2019, in `dbnf rolls`, continuous exports, the MCP tools and the
+  tapes. The list now keeps every contract an id has named. DbnSpool remakes each
+  shelved date whose contract the corrected catalog changes.
+
 ## 0.7.2 (2026-12-15)
 
 ### Fixed
