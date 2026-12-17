@@ -1,5 +1,6 @@
 using System.Text.Json;
 using DbnSuite.Client.Archive;
+using DbnSuite.Client.Dbn;
 using DbnSuite.Client.Tape;
 using DbnSuite.Fetch;
 using Shouldly;
@@ -441,6 +442,25 @@ public sealed class FactToolsTests : IDisposable
         days[1].GetProperty("leader").GetString().ShouldBe(Front);
         days[1].GetProperty("leader_volume").GetInt64().ShouldBe(55);
         Dates(volume.GetProperty("missing_days")).ShouldBe([Iso(Thursday.AddDays(-1))]);
+    }
+
+    [Fact]
+    public async Task Volume_by_day_counts_a_contract_whose_id_was_later_given_to_a_spread()
+    {
+        var later = new DateOnly(2027, 1, 4);
+        var morning = At(Traded, 14);
+        dbnf.Archive.AddDefinitions(Thursday);
+        dbnf.Archive.Add(Definition, later,
+            DbnBytes.Definition(FrontId, At(later), "MNQH7-MNQM7", Root, DefinitionRecord.Spread, QuarterPoint, At(later), At(NextExpiry),
+                (ushort)NextExpiry.Year, (byte)NextExpiry.Month));
+        dbnf.Archive.Add(SampleArchive.Ohlcv, Traded, Bar(FrontId, morning, 7810m, 50), Bar(NextId, morning, 7910m, 5));
+        await using var run = await McpRun.OnArchiveAsync(dbnf);
+
+        var volume = await run.CallAsync("volume_by_day", new() { ["root"] = Root, ["from"] = Iso(Traded), ["to"] = Iso(Traded) });
+        var day = volume.GetProperty("days").EnumerateArray().ShouldHaveSingleItem();
+
+        day.GetProperty("volume").GetInt64().ShouldBe(55);
+        day.GetProperty("leader").GetString().ShouldBe(Front);
     }
 
     [Fact]
