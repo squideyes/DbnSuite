@@ -265,6 +265,25 @@ public sealed class DbnArchiveTests : IDisposable
     }
 
     [Fact]
+    public async Task A_contract_whose_id_is_given_to_a_later_instrument_is_still_listed()
+    {
+        const uint Reused = 81341;
+        const string Expired = "MCLZ6";
+        const string Later = "MCLH7-MCLG7";
+        Write(DbnSyncLayout.Data(Dataset, Definition, OtherRoot, Day(10, 5)), DbnBytes.Compress(
+            DbnBytes.Metadata(Dataset, ["MCL.FUT"], new Dictionary<string, uint>()),
+            DbnBytes.Definition(Reused, DbnBytes.Start, Expired, OtherRoot, DefinitionRecord.Future, QuarterPoint, Listed, Expires, 2026, 12)));
+        Write(DbnSyncLayout.Data(Dataset, Definition, OtherRoot, Day(11, 2)), DbnBytes.Compress(
+            DbnBytes.Metadata(Dataset, ["MCL.FUT"], new Dictionary<string, uint>()),
+            DbnBytes.Definition(Reused, DbnBytes.Start, Later, OtherRoot, DefinitionRecord.Spread, QuarterPoint, Listed, Expires + 1, 2027, 2)));
+
+        var contracts = (await archive.ContractsAsync(OtherRoot, null, TestContext.Current.CancellationToken)).Value;
+
+        contracts.Select(c => c.RawSymbol).ShouldBe([Expired, Later], ignoreOrder: true);
+        contracts.ShouldAllBe(c => c.InstrumentId == Reused);
+    }
+
+    [Fact]
     public async Task A_root_with_no_definitions_has_no_contracts()
     {
         (await archive.ContractsAsync(OtherRoot, null, TestContext.Current.CancellationToken)).Value.ShouldBeEmpty();

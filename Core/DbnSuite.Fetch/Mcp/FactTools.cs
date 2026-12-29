@@ -428,7 +428,8 @@ internal sealed class FactTools(ToolHost host)
             if (listed.Error is { Code: not Errors.NotStored } unread)
                 return unread;
 
-            var contracts = listed.IsSuccess ? listed.Value.ToDictionary(c => c.InstrumentId) : [];
+            // CME reuses an expired contract's id, so an id can name more than one contract: a bar belongs to the one listed then.
+            var contracts = listed.IsSuccess ? listed.Value.ToLookup(c => c.InstrumentId) : Enumerable.Empty<Contract>().ToLookup(c => c.InstrumentId);
             var volumes = new SortedDictionary<DateOnly, Dictionary<string, long>>();
             var missing = new List<DateOnly>();
             var utc = Sessions.UtcDays(span);
@@ -459,7 +460,7 @@ internal sealed class FactTools(ToolHost host)
                     if (!span.Contains(tradeDate))
                         continue;
 
-                    var contract = contracts.GetValueOrDefault(bar.InstrumentId);
+                    var contract = ListedAt(contracts[bar.InstrumentId], DbnTime.ToTime(bar.TsEvent));
                     var symbol = contract?.Symbol ?? reader.Metadata.SymbolOf(bar.InstrumentId);
 
                     // Without a definition, a spread still shows in its name, which joins its legs.
@@ -490,6 +491,12 @@ internal sealed class FactTools(ToolHost host)
     private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
     private static DateOnly Later(DateOnly a, DateOnly b) => a > b ? a : b;
+
+    /// <summary>Of the contracts an id has named, the one listed at <paramref name="at"/>, or else the first to expire after it.</summary>
+    private static Contract? ListedAt(IEnumerable<Contract> named, DateTimeOffset at) =>
+        named.FirstOrDefault(c => (c.FirstTrade is null || c.FirstTrade <= at) && (c.Expiration is null || at <= c.Expiration))
+        ?? named.Where(c => c.Expiration >= at).MinBy(c => c.Expiration)
+        ?? named.LastOrDefault();
 
     /// <summary>A range back to front, or longer than a tool reads at once, is refused.</summary>
     private static Error? Span(DateOnly from, DateOnly to, int most)

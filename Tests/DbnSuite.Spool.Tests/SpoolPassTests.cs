@@ -574,6 +574,63 @@ public sealed class SpoolPassTests : IDisposable
         (await LedgerAsync()).Spooled(Tuesday).ShouldNotBeNull();
     }
 
+    private const string HeldBefore = "ESZ6";
+    private const string HeldAfter = "ESH7";
+
+    private static CatalogDay Holding(DateOnly date, string held) => TapeFixture.FullDay(date) with { Held = held };
+
+    [Fact]
+    public async Task A_date_whose_held_contract_changes_is_made_again_with_the_new_one()
+    {
+        Catalogued(Holding(Tuesday, HeldBefore));
+        await Pass().RunAsync(Root, TestContext.Current.CancellationToken);
+
+        Archived(Tuesday, Wednesday);
+        Mbos(Monday, Tuesday, Wednesday);
+        Catalogued(Holding(Tuesday, HeldAfter), Holding(Wednesday, HeldAfter));
+
+        var result = await Pass().RunAsync(Root, TestContext.Current.CancellationToken);
+
+        result.Shelf.ShouldBeNull();
+        result.Spooled.ShouldBe(2);
+        await engine.Received(2).BuildAsync(Arg.Any<Catalog>(), Tuesday, Arg.Any<CancellationToken>());
+        (await LedgerAsync()).Spooled(Tuesday).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task A_date_whose_held_contract_stays_the_same_is_not_made_again()
+    {
+        Catalogued(Holding(Tuesday, HeldBefore));
+        await Pass().RunAsync(Root, TestContext.Current.CancellationToken);
+
+        Archived(Tuesday, Wednesday);
+        Mbos(Monday, Tuesday, Wednesday);
+        Catalogued(Holding(Tuesday, HeldBefore), Holding(Wednesday, HeldAfter));
+
+        var result = await Pass().RunAsync(Root, TestContext.Current.CancellationToken);
+
+        result.Spooled.ShouldBe(1);
+        await engine.Received(1).BuildAsync(Arg.Any<Catalog>(), Tuesday, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_catalog_that_changes_the_contract_of_most_dates_takes_nothing_off_the_shelf()
+    {
+        Archived(Monday, Tuesday, Wednesday);
+        Catalogued(Holding(Monday, HeldBefore), Holding(Tuesday, HeldBefore), Holding(Wednesday, HeldBefore));
+        await Pass().RunAsync(Root, TestContext.Current.CancellationToken);
+
+        Archived(Monday, Tuesday, Wednesday, Wednesday.AddDays(1));
+        Mbos(Monday, Tuesday, Wednesday, Wednesday.AddDays(1));
+        Catalogued(Holding(Monday, HeldAfter), Holding(Tuesday, HeldAfter), Holding(Wednesday, HeldAfter));
+
+        var result = await Pass().RunAsync(Root, TestContext.Current.CancellationToken);
+
+        result.Shelf.ShouldNotBeNull().ShouldContain("nothing was removed");
+        (await shelf.ReadAsync(TapeKey, TestContext.Current.CancellationToken)).ShouldNotBeNull();
+        await engine.Received(1).BuildAsync(Arg.Any<Catalog>(), Tuesday, Arg.Any<CancellationToken>());
+    }
+
     private void Catalogued(params CatalogDay[] days) =>
         engine.CatalogAsync(Root, Arg.Any<CancellationToken>()).Returns((Result<Catalog>)new Catalog(Dataset, Root, [], days));
 

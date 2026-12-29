@@ -397,6 +397,26 @@ public sealed class RollScheduleTests : IDisposable
         roll.To.Symbol.ShouldBe(Third);
     }
 
+    [Theory]
+    [InlineData(DefinitionRecord.Spread)]
+    [InlineData(DefinitionRecord.Future)]
+    public async Task A_contract_whose_id_is_given_to_a_later_instrument_is_still_held(char laterClass)
+    {
+        var later = new DateOnly(2027, 1, 4);
+        folder.Add(Definition, Es, later,
+        [
+            DbnBytes.Definition(FrontId, DbnBytes.Start, "ESZ9", Es, laterClass, Tick, FrontExpires, DbnBytes.Utc(2029, 12, 21, 14, 30), 2029, 12)
+        ]);
+        Volumes(Dec(8), (FrontId, 100), (NextId, 50));
+        Volumes(Dec(9), (FrontId, 40), (NextId, 60));
+
+        var schedule = await Build(ByVolume, Dec(9), Dec(10));
+
+        schedule.On(Dec(9))!.Symbol.ShouldBe(Front);
+        schedule.On(Dec(10))!.Symbol.ShouldBe(Next);
+        schedule.Rolls.ShouldHaveSingleItem().TradeDate.ShouldBe(Dec(10));
+    }
+
     [Fact]
     public async Task Spreads_and_strangers_do_not_count_as_volume()
     {

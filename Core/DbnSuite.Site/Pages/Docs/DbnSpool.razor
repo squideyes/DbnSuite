@@ -46,6 +46,12 @@
     off more than a tenth of a root's dates is not trusted: nothing is removed, and the pass reports it as a problem.
 </p>
 <p>
+    Each pass compares the new catalog with the one the last pass left in the store. A date already spooled whose
+    contract has changed, because a new version chooses contracts differently, has its tapes taken off the store and
+    is built again with the new contract. The same tenth guards this: a catalog that would change more of a root's
+    dates removes nothing, and the pass reports it.
+</p>
+<p>
     A date that stops DbnSpool itself, as running out of memory does, is noted in the ledger before its work starts.
     Once a date has stopped it twice, it is set aside and logged, and the dates and roots after it carry on. A set-aside
     date is tried again once DbnSpool's code or its memory limit changes, so raising <code>mem_limit</code> in the
