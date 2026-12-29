@@ -8,7 +8,8 @@ namespace DbnSuite.Spool;
 /// When <c>mbo</c> covered the date but held no tape of its contract, a stamp of those <c>mbo</c> files,
 /// so the date is tried again once they change, and not before. Null otherwise.
 /// </param>
-public sealed record SpooledDate(DateOnly Date, int Tapes, bool Ticks, string? Mbo = null);
+/// <param name="Contract">The instrument id the tapes hold, or null in an entry an older version wrote.</param>
+public sealed record SpooledDate(DateOnly Date, int Tapes, bool Ticks, string? Mbo = null, uint? Contract = null);
 
 /// <summary>A trade date that was started and never finished: DbnSpool stopped while working on it.</summary>
 /// <param name="Count">Starts that never finished, under this build.</param>

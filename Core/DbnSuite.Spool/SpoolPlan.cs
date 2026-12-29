@@ -20,8 +20,8 @@ public static class SpoolPlan
         mboDays.Count > 0 && mboDays.Max() >= reached.AddDays(-MboPatience);
 
     /// <summary>
-    /// The trade dates to spool, oldest first: those the shelf lacks, and those it holds without
-    /// tick tapes whose <c>mbo</c> files have arrived, or changed, since. A trade date ends in the
+    /// The trade dates to spool, oldest first: those the shelf lacks, among them any an older version
+    /// recorded as done with no tape at all, and those it holds without tick tapes whose <c>mbo</c> files have arrived, or changed, since. A trade date ends in the
     /// UTC day of its own name, so a later one can't be complete yet.
     /// </summary>
     /// <param name="mboStamp">
@@ -32,7 +32,7 @@ public static class SpoolPlan
         IReadOnlySet<DateOnly> mboDays, DateOnly through, Func<DateOnly, string?>? mboStamp = null) =>
         [.. sessions
             .Where(d => d <= through)
-            .Where(d => ledger.Spooled(d) is not { } done
+            .Where(d => ledger.Spooled(d) is not { Tapes: > 0 } done
                 || !done.Ticks && HasTicks(d, mboDays) && (done.Mbo is null || mboStamp?.Invoke(d) != done.Mbo))
             .Order()];
 

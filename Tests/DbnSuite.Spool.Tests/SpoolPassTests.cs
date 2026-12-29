@@ -578,6 +578,21 @@ public sealed class SpoolPassTests : IDisposable
     private const string HeldBefore = "ESZ6";
     private const string HeldAfter = "ESH7";
 
+    private const uint HeldBeforeId = 1;
+    private const uint HeldAfterId = 2;
+
+    private static CatalogContract Contract(uint id, string symbol) => new()
+    {
+        InstrumentId = id,
+        Symbol = symbol,
+        TickRaw = TapeFixture.TickRaw,
+        TickValue = 12.5m,
+        Year = 2026,
+        Month = 12,
+        FirstTrade = 0,
+        LastTrade = long.MaxValue
+    };
+
     private static CatalogDay Holding(DateOnly date, string held) => TapeFixture.FullDay(date) with { Held = held };
 
     [Fact]
@@ -596,6 +611,66 @@ public sealed class SpoolPassTests : IDisposable
         result.Spooled.ShouldBe(2);
         await engine.Received(2).BuildAsync(Arg.Any<Catalog>(), Tuesday, Arg.Any<CancellationToken>());
         (await LedgerAsync()).Spooled(Tuesday).ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData(HeldBeforeId, true)]
+    [InlineData(HeldAfterId, false)]
+    public async Task A_tape_an_older_version_shelved_is_made_again_only_when_its_own_header_names_another_contract(uint held, bool again)
+    {
+        var writer = new S1Writer(TapeFixture.Info() with { InstrumentId = held });
+        writer.Add(TapeFixture.OpenMicros, TapeFixture.BasePrice, TapeFixture.BasePrice, TapeFixture.BasePrice, TapeFixture.BasePrice, 1);
+        var bytes = await TapeFixture.ToBytesAsync(writer);
+        await shelf.PutBytesAsync(TapeKey, bytes, TestContext.Current.CancellationToken);
+        var ledger = new SpoolLedger();
+        ledger.Add(new SpooledDate(Tuesday, 1, Ticks: false));
+        await shelf.PutBytesAsync(LedgerKey, ledger.ToBytes(), TestContext.Current.CancellationToken);
+        Mbos();
+        Catalogued(Holding(Tuesday, HeldAfter));
+
+        var result = await Pass().RunAsync(Root, TestContext.Current.CancellationToken);
+
+        result.Spooled.ShouldBe(again ? 1 : 0);
+        (await LedgerAsync()).Spooled(Tuesday)!.Contract.ShouldBe(HeldAfterId);
+        (await shelf.ReadAsync(TapeKey, TestContext.Current.CancellationToken))!.SequenceEqual(bytes).ShouldBe(!again);
+    }
+
+    [Fact]
+    public async Task A_shelved_tape_that_cannot_be_read_is_left_alone()
+    {
+        await shelf.PutBytesAsync(TapeKey, [1, 2, 3], TestContext.Current.CancellationToken);
+        var ledger = new SpoolLedger();
+        ledger.Add(new SpooledDate(Tuesday, 1, Ticks: false));
+        await shelf.PutBytesAsync(LedgerKey, ledger.ToBytes(), TestContext.Current.CancellationToken);
+        Mbos();
+        Catalogued(Holding(Tuesday, HeldAfter));
+
+        var result = await Pass().RunAsync(Root, TestContext.Current.CancellationToken);
+
+        result.ShouldBe(new RootResult(Root, 0, 0, false));
+        (await LedgerAsync()).Spooled(Tuesday)!.Contract.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_date_with_nothing_to_make_is_not_recorded_as_done()
+    {
+        engine.BuildAsync(Arg.Any<Catalog>(), Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+            .Returns(c => (Result<BuildReport>)new BuildReport(c.ArgAt<DateOnly>(1), [], []));
+
+        var result = await Pass().RunAsync(Root, TestContext.Current.CancellationToken);
+
+        result.ShouldBe(new RootResult(Root, 0, 0, false));
+        (await LedgerAsync()).Spooled(Tuesday).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_folder_shelf_reads_only_the_start_of_an_object()
+    {
+        await shelf.PutBytesAsync(TapeKey, [1, 2, 3], TestContext.Current.CancellationToken);
+
+        (await shelf.ReadStartAsync(TapeKey, 2, TestContext.Current.CancellationToken)).ShouldBe([1, 2]);
+        (await shelf.ReadStartAsync(TapeKey, 9, TestContext.Current.CancellationToken)).ShouldBe([1, 2, 3]);
+        (await shelf.ReadStartAsync(OldTapeKey, 2, TestContext.Current.CancellationToken)).ShouldBeNull();
     }
 
     [Fact]
@@ -633,7 +708,8 @@ public sealed class SpoolPassTests : IDisposable
     }
 
     private void Catalogued(params CatalogDay[] days) =>
-        engine.CatalogAsync(Root, Arg.Any<CancellationToken>()).Returns((Result<Catalog>)new Catalog(Dataset, Root, [], days));
+        engine.CatalogAsync(Root, Arg.Any<CancellationToken>()).Returns((Result<Catalog>)new Catalog(Dataset, Root,
+            [Contract(HeldBeforeId, HeldBefore), Contract(HeldAfterId, HeldAfter)], days));
 
     private async Task StoppedAsync(int count, string build) =>
         await shelf.PutBytesAsync(LedgerKey, new SpoolLedger { Attempts = [new SpoolAttempt(Tuesday, count, build)] }.ToBytes(), TestContext.Current.CancellationToken);

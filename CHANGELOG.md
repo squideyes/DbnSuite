@@ -6,6 +6,26 @@ DbnClient and DbnFetch. Breaking changes come first in each
 release. The format follows [Keep a Changelog](https://keepachangelog.com), and
 versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- **`CatalogDay.HeldId`**, the instrument id the day's held contract traded under.
+- **`TapeHeader.Parse` is public**, so a tape's header can be read without loading the tape.
+
+### Fixed
+
+- **A root's first months hold the contract that traded.** Before a root has any volume
+  or open interest, `RollSchedule` holds the nearest expiry listed, and it then never went
+  back to an earlier one. RTY's March 2018 contract was listed before its September 2017 one,
+  so `RTY.v.0` held RTYH18 from July 2017, while RTYU17 and RTYZ17 traded. An earlier contract
+  can now replace one that was held before anything traded.
+- **A contract CME listed twice is the one that traded.** M6EZ10 has two instrument ids, and
+  `Catalog.HeldOn` gave the unused one, so September to December 2010 had no M6E tapes.
+- **A tape build no longer passes over a date in silence** when its contract has no bars but
+  another contract of the root does, or when the exchange's status closes that contract early
+  on a full day: it is refused, with the reason.
+
 ## 0.7.3 (2026-12-29)
 
 ### Fixed

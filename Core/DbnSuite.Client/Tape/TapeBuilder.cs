@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using DbnSuite.Client.Archive;
 using DbnSuite.Client.Dbn;
+using DbnSuite.Client.Time;
 
 namespace DbnSuite.Client.Tape;
 
@@ -175,6 +176,7 @@ public sealed class TapeBuilder(DbnArchive archive, Catalog catalog, string tape
         List<TapeOutcome> outcomes, CancellationToken cancel)
     {
         var bars = new List<Bar>();
+        var others = new List<(uint Id, long Second)>();
 
         foreach (var day in new[] { tradeDate.AddDays(-1), tradeDate })
         {
@@ -197,21 +199,52 @@ public sealed class TapeBuilder(DbnArchive archive, Catalog catalog, string tape
                     if (raw.Span[1] != OhlcvRecord.FirstType)
                         continue;
 
-                    if (DbnRecord.InstrumentOf(raw.Span) == held.InstrumentId)
+                    var id = DbnRecord.InstrumentOf(raw.Span);
+
+                    if (id == held.InstrumentId)
                         bars.Add(Bar.Read(raw.Span));
+                    else if (bars.Count == 0 && catalog.Contract(id) is not null)
+                        others.Add((id, Bar.Read(raw.Span).Second));
                 }
             }
         }
 
         if (calendar.For(held.Symbol, tradeDate) is not { } session)
+        {
+            var start = Sessions.SessionStart(tradeDate).ToUnixTimeSeconds();
+            var end = Sessions.SessionEnd(tradeDate).ToUnixTimeSeconds();
+            var traded = bars.Count(b => b.Second >= start && b.Second <= end);
+
+            // The day is a full one, yet not for its own contract: its status can record a close that never happened.
+            if (traded > 0 && catalog.IsFullDay(tradeDate))
+            {
+                outcomes.Add(Refused(held, TapeKind.S1,
+                    $"{held.Symbol} has {traded} bars, but its recorded session is not a full one, though the day's is."));
+            }
+
             return null;
+        }
 
         var open = session.Open / NanosPerSecond;
         var close = session.Close / NanosPerSecond;
         var inside = bars.Where(b => b.Second >= open && b.Second <= close).ToList();
 
         if (inside.Count > 0)
+        {
             outcomes.Add(await SaveBarsAsync(held, session, inside, compress, cancel).ConfigureAwait(false));
+
+            return null;
+        }
+
+        // Nothing traded at all on a holiday. When another contract did, the catalog holds the wrong one, and must not pass for a holiday.
+        var busiest = others.Where(o => o.Second >= open && o.Second <= close)
+            .GroupBy(o => o.Id).OrderByDescending(g => g.Count()).FirstOrDefault();
+
+        if (busiest is not null)
+        {
+            outcomes.Add(Refused(held, TapeKind.S1,
+                $"{held.Symbol} has no bars in the session, but {catalog.Contract(busiest.Key)!.Symbol} has {busiest.Count()}."));
+        }
 
         return null;
     }

@@ -66,6 +66,12 @@ public sealed record CatalogDay
     /// </summary>
     public string? Held { get; init; }
 
+    /// <summary>
+    /// The instrument id <see cref="Held"/> traded under that day. CME has listed one contract twice, under
+    /// two ids, with only one of them ever trading. Null in a catalog saved before 0.7.4.
+    /// </summary>
+    public uint? HeldId { get; init; }
+
     /// <summary>The day's distinct sessions, the most common first.</summary>
     public required IReadOnlyList<CatalogSession> Sessions { get; init; }
 
@@ -197,6 +203,10 @@ public sealed class Catalog
         if (on is not { } date)
             return named.FirstOrDefault();
 
+        // The id that traded settles it, whatever else carries the name.
+        if (Day(date) is { HeldId: { } id } day && day.Held == symbol && Contract(id) is { } held && held.Symbol == symbol)
+            return held;
+
         var moment = (Sessions.SessionEnd(date) - DateTimeOffset.UnixEpoch).Ticks * 100;
         var listed = named.Where(c => c.FirstTrade < moment && c.LastTrade >= Yesterday(moment)).ToList();
         var entries = Day(date)?.Contracts;
@@ -245,7 +255,7 @@ public sealed class Catalog
 
             return new Catalog(archive.Dataset, root,
                 [.. contracts.Values.OrderBy(c => c.LastTrade)],
-                DaysFrom(root, spans, statistics, held.Value));
+                DaysFrom(root, spans, statistics, d => held.Value.On(d)?.RawSymbol, d => held.Value.On(d)?.InstrumentId));
         }
         catch (ArchiveException e)
         {
@@ -314,7 +324,8 @@ public sealed class Catalog
         string root,
         IReadOnlyDictionary<uint, List<TradingSpan>> spans,
         IReadOnlyDictionary<(DateOnly Date, uint Id), DayStatistics> statistics,
-        Func<DateOnly, string?> held)
+        Func<DateOnly, string?> held,
+        Func<DateOnly, uint?>? heldId = null)
     {
         var sessions = new SortedDictionary<DateOnly, List<(uint Id, CatalogSession Session)>>();
 
@@ -329,11 +340,11 @@ public sealed class Catalog
             }
         }
 
-        return [.. sessions.Select(s => Day(s.Key, s.Value, statistics, held(s.Key)))];
+        return [.. sessions.Select(s => Day(s.Key, s.Value, statistics, held(s.Key), heldId?.Invoke(s.Key)))];
     }
 
     private static CatalogDay Day(DateOnly date, List<(uint Id, CatalogSession Session)> members,
-        IReadOnlyDictionary<(DateOnly Date, uint Id), DayStatistics> statistics, string? held)
+        IReadOnlyDictionary<(DateOnly Date, uint Id), DayStatistics> statistics, string? held, uint? heldId)
     {
         var groups = members
             .GroupBy(m => Key(m.Session))
@@ -368,6 +379,7 @@ public sealed class Catalog
         {
             TradeDate = date,
             Held = held,
+            HeldId = heldId,
             Sessions = [.. groups.Select(g => g.First().Session)],
             Contracts = [.. entries.OrderBy(e => e.InstrumentId)]
         };
@@ -527,21 +539,14 @@ public sealed class Catalog
     }
 
     /// <summary>Each date's most traded contract, by the previous session's volume (<c>.v.0</c>).</summary>
-    private static async Task<Result<Func<DateOnly, string?>>> HeldAsync(DbnArchive archive, string root, DateSpan span, CancellationToken cancel)
+    private static async Task<Result<RollSchedule>> HeldAsync(DbnArchive archive, string root, DateSpan span, CancellationToken cancel)
     {
         var series = SymbolSpec.Parse($"{root}.v.0");
 
         if (!series.IsSuccess)
             return series.Error!;
 
-        var schedule = await RollSchedule.BuildAsync(archive, series.Value, span, null, null, cancel).ConfigureAwait(false);
-
-        if (!schedule.IsSuccess)
-            return schedule.Error!;
-
-        var rolls = schedule.Value;
-
-        return new Func<DateOnly, string?>(date => rolls.On(date)?.RawSymbol);
+        return await RollSchedule.BuildAsync(archive, series.Value, span, null, null, cancel).ConfigureAwait(false);
     }
 
     private static async IAsyncEnumerable<byte[]> RecordsAsync(DbnArchive archive, string schema, string root,

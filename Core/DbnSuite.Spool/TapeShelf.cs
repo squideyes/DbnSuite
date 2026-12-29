@@ -21,6 +21,9 @@ public interface ITapeShelf
     /// <summary>An object's bytes, or null when there is none.</summary>
     Task<byte[]?> ReadAsync(string key, CancellationToken cancel);
 
+    /// <summary>An object's first bytes, up to <paramref name="length"/> of them, or null when there is none.</summary>
+    Task<byte[]?> ReadStartAsync(string key, int length, CancellationToken cancel);
+
     /// <summary>Every key under a prefix, however deep.</summary>
     IAsyncEnumerable<string> KeysAsync(string prefix, CancellationToken cancel);
 
@@ -66,11 +69,21 @@ public sealed class S3TapeShelf(ArchiveOptions options) : ITapeShelf, IDisposabl
             .ConfigureAwait(false);
     }
 
-    public async Task<byte[]?> ReadAsync(string key, CancellationToken cancel)
+    public Task<byte[]?> ReadAsync(string key, CancellationToken cancel) => GetAsync(key, null, cancel);
+
+    public Task<byte[]?> ReadStartAsync(string key, int length, CancellationToken cancel) =>
+        GetAsync(key, new ByteRange(0, length - 1), cancel);
+
+    private async Task<byte[]?> GetAsync(string key, ByteRange? range, CancellationToken cancel)
     {
         try
         {
-            using var response = await s3.GetObjectAsync(options.Bucket, prefix + key, cancel).ConfigureAwait(false);
+            var request = new GetObjectRequest { BucketName = options.Bucket, Key = prefix + key };
+
+            if (range is not null)
+                request.ByteRange = range;
+
+            using var response = await s3.GetObjectAsync(request, cancel).ConfigureAwait(false);
             using var bytes = new MemoryStream();
 
             await response.ResponseStream.CopyToAsync(bytes, cancel).ConfigureAwait(false);
@@ -138,6 +151,25 @@ public sealed class FolderTapeShelf(string folder) : ITapeShelf
         var path = PathOf(key);
 
         return File.Exists(path) ? await File.ReadAllBytesAsync(path, cancel).ConfigureAwait(false) : null;
+    }
+
+    public async Task<byte[]?> ReadStartAsync(string key, int length, CancellationToken cancel)
+    {
+        var path = PathOf(key);
+
+        if (!File.Exists(path))
+            return null;
+
+        var file = File.OpenRead(path);
+
+        await using (file.ConfigureAwait(false))
+        {
+            var start = new byte[Math.Min(length, file.Length)];
+
+            await file.ReadExactlyAsync(start, cancel).ConfigureAwait(false);
+
+            return start;
+        }
     }
 
     public async IAsyncEnumerable<string> KeysAsync(string prefix, [EnumeratorCancellation] CancellationToken cancel)

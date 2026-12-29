@@ -52,6 +52,15 @@ public sealed class SpoolPlanTests
     }
 
     [Fact]
+    public void A_date_recorded_with_no_tape_is_not_done()
+    {
+        var ledger = new SpoolLedger();
+        ledger.Add(new SpooledDate(Monday, 0, Ticks: false));
+
+        SpoolPlan.Pending([Monday], ledger, Days(), Wednesday).ShouldBe([Monday]);
+    }
+
+    [Fact]
     public void A_date_without_ticks_stays_done_while_mbo_is_missing()
     {
         SpoolPlan.Pending([Tuesday], Holding(Tuesday, ticks: false), Days(Tuesday), Wednesday).ShouldBeEmpty();

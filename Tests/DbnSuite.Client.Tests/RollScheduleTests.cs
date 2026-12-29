@@ -384,6 +384,24 @@ public sealed class RollScheduleTests : IDisposable
         schedule.Rolls.ShouldHaveSingleItem().To.Symbol.ShouldBe(Next);
     }
 
+    [Theory]
+    [InlineData(ByVolume)]
+    [InlineData(ByInterest)]
+    public async Task A_contract_held_before_anything_traded_gives_way_to_an_earlier_one_listed_later(string series)
+    {
+        var openOfTheEighth = DbnBytes.Utc(2026, 12, 7, 23);
+        List(Future(FrontId, RawFront, FrontExpires, 2026, 12, listed: openOfTheEighth), Future(NextId, RawNext, NextExpires, 2027, 3));
+        Volumes(Dec(8), (FrontId, 100));
+        Interest(Dec(8), (FrontId, 100));
+
+        var schedule = await Build(series, Dec(7), Dec(10));
+
+        schedule.On(Dec(7))!.Symbol.ShouldBe(Next);
+        schedule.On(Dec(8))!.Symbol.ShouldBe(Front);
+        schedule.On(Dec(10))!.Symbol.ShouldBe(Front);
+        schedule.Rolls.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task Volume_can_skip_a_contract_on_the_way_forward()
     {

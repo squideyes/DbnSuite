@@ -108,7 +108,8 @@ public sealed record TapeHeader
     }
 
     /// <summary>Reads and checks a header. Anything wrong is an <see cref="Error"/>, never an exception.</summary>
-    internal static Result<TapeHeader> Parse(ReadOnlySpan<byte> source)
+    /// <param name="source">At least a tape's first <see cref="Size"/> bytes.</param>
+    public static Result<TapeHeader> Parse(ReadOnlySpan<byte> source)
     {
         if (source.Length < Magic.Length || !source[..Magic.Length].SequenceEqual(Magic))
             return new Error(TapeErrors.NotATape, "Not a tape: the file does not start with TAPE.");

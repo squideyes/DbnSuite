@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO.Hashing;
 using System.Text;
@@ -42,7 +43,10 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
     /// Names the rules the shelf is kept to. Changing it makes every root's next pass run, and so
     /// enforce them, even when the archive itself has not changed.
     /// </summary>
-    private const string Rules = "one-contract-as-held";
+    private const string Rules = "one-contract-as-traded";
+
+    /// <summary>Tape headers read at once, when a ledger doesn't say which contract its tapes hold.</summary>
+    private const int HeadersAtOnce = 16;
 
     private const string MboSchema = "mbo";
     private const string DayFormat = "yyyy-MM-dd";
@@ -134,6 +138,7 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
         var pending = SpoolPlan.Pending(catalog.Value.FullDays.Select(d => d.TradeDate), ledger, mbo, through,
             date => StampOf(mboFiles, date));
         var threw = 0;
+        var idle = 0;
         var throwsInARow = 0;
         string? trouble = null;
         var setAside = new List<DateOnly>();
@@ -159,7 +164,7 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
 
             await shelf.PutBytesAsync(key, ledger.ToBytes(), cancel).ConfigureAwait(false);
 
-            bool done;
+            Outcome done;
 
             try
             {
@@ -210,19 +215,28 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
             // Not cancellable: the tapes are on the shelf, so the ledger must say so even during a shutdown.
             await shelf.PutBytesAsync(key, ledger.ToBytes(), CancellationToken.None).ConfigureAwait(false);
 
-            if (done)
+            switch (done)
             {
-                spooled++;
-            }
-            else
-            {
-                failed++;
-                refused.Add(date);
+                case Outcome.Spooled:
+                    spooled++;
+                    break;
+
+                case Outcome.Failed:
+                    failed++;
+                    refused.Add(date);
+                    break;
+
+                case Outcome.NothingTraded:
+                    idle++;
+                    break;
             }
 
             Clear();
             engine.Release();
         }
+
+        if (idle > 0)
+            logger.LogInformation("{Root}: {Dates} dates have no tape, because the archive has no bars for them", root, idle);
 
         var catalogSaved = await SaveCatalogAsync(catalog.Value, cancel).ConfigureAwait(false);
 
@@ -241,22 +255,21 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
     }
 
     /// <summary>
-    /// Takes off the shelf the tapes, and out of the ledger the date, of every date whose held contract the
-    /// new catalog changes, so this pass makes it again with the right one. That happens when a fix changes
-    /// how contracts are chosen, as one did for the contracts CME's reused instrument ids hid. A catalog that
-    /// would change more than <see cref="MostRemovedShare"/> of the shelf's dates is not trusted: nothing is
-    /// removed, and the pass says so.
+    /// Takes off the shelf the tapes, and out of the ledger the date, of every date whose tapes hold another
+    /// contract than the catalog does, so this pass makes it again with the right one. That happens when a fix
+    /// changes how contracts are chosen. The tapes themselves say what they hold, so it doesn't matter which
+    /// version made them. A catalog that would change more than <see cref="MostRemovedShare"/> of the shelf's
+    /// dates is not trusted: nothing is removed, and the pass says so.
     /// </summary>
     /// <returns>Null, or the problem that stopped the removal.</returns>
     private async Task<string?> RemoveChangedAsync(Catalog catalog, SpoolLedger ledger, CancellationToken cancel)
     {
-        // The catalog the last pass saved says which contract each shelved date's tapes hold.
-        if (await SavedCatalogAsync(catalog.Root, cancel).ConfigureAwait(false) is not { } before)
-            return null;
+        await LearnContractsAsync(catalog.Root, ledger, cancel).ConfigureAwait(false);
 
         var changed = ledger.Dates
-            .Select(d => (d.Date, Was: before.Day(d.Date), Now: catalog.Day(d.Date)))
-            .Where(d => d.Was is not null && d.Now is not null && d.Was.Held != d.Now.Held)
+            .Where(d => d.Contract is not null)
+            .Select(d => (d.Date, Was: d.Contract!.Value, Now: catalog.HeldOn(d.Date)))
+            .Where(d => d.Now is not null && d.Was != d.Now.InstrumentId)
             .ToList();
 
         if (changed.Count == 0)
@@ -275,11 +288,11 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
         foreach (var (date, was, now) in changed)
         {
             foreach (var kind in Enum.GetValues<TapeKind>())
-                await shelf.DeleteAsync(KeyOf(TapePaths.For(options.TapeFolder, engine.Dataset, kind, catalog.Root, date)), cancel).ConfigureAwait(false);
+                await shelf.DeleteAsync(TapeKey(kind, catalog.Root, date), cancel).ConfigureAwait(false);
 
             ledger.Remove(date);
-            logger.LogInformation("{Root} {Date}: tapes removed, to be made again, because they hold {Was} and the catalog now holds {Now}",
-                catalog.Root, date, was!.Held ?? "nothing", now!.Held ?? "nothing");
+            logger.LogInformation("{Root} {Date}: tapes removed, to be made again, because they hold {Was} ({WasId}) and the catalog now holds {Now} ({NowId})",
+                catalog.Root, date, catalog.Contract(was)?.Symbol ?? "another instrument", was, now!.Symbol, now.InstrumentId);
         }
 
         logger.LogInformation("{Root}: {Dates} dates whose contract changed removed from the shelf, to be made again", catalog.Root, changed.Count);
@@ -287,34 +300,39 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
         return null;
     }
 
-    /// <summary>The catalog on the shelf, as the last pass saved it, or null when there is none or it can't be read.</summary>
-    private async Task<Catalog?> SavedCatalogAsync(string root, CancellationToken cancel)
+    /// <summary>
+    /// Reads, from the start of each date's S1 tape, the contract that a ledger entry written by an older
+    /// version doesn't name. Each is read once: the ledger then keeps it.
+    /// </summary>
+    private async Task LearnContractsAsync(string root, SpoolLedger ledger, CancellationToken cancel)
     {
-        var bytes = await shelf.ReadAsync(KeyOf(Catalog.PathOf(options.TapeFolder, engine.Dataset, root)), cancel).ConfigureAwait(false);
+        var unknown = ledger.Dates.Where(d => d.Contract is null && d.Tapes > 0).ToList();
 
-        if (bytes is null)
-            return null;
+        if (unknown.Count == 0)
+            return;
 
-        Directory.CreateDirectory(options.WorkPath);
+        var learned = new ConcurrentBag<SpooledDate>();
 
-        var path = Path.Combine(options.WorkPath, $"{root}.saved-catalog.{Guid.NewGuid():N}.json");
+        await Parallel.ForEachAsync(unknown, new ParallelOptions { MaxDegreeOfParallelism = HeadersAtOnce, CancellationToken = cancel },
+            async (date, stop) =>
+            {
+                var start = await shelf.ReadStartAsync(TapeKey(TapeKind.S1, root, date.Date), TapeHeader.Size, stop).ConfigureAwait(false);
 
-        try
-        {
-            await File.WriteAllBytesAsync(path, bytes, cancel).ConfigureAwait(false);
+                if (start is not null && TapeHeader.Parse(start) is { IsSuccess: true } header)
+                    learned.Add(date with { Contract = header.Value.InstrumentId });
+            }).ConfigureAwait(false);
 
-            var loaded = await Catalog.LoadAsync(path, cancel).ConfigureAwait(false);
+        foreach (var date in learned)
+            ledger.Add(date);
 
-            if (!loaded.IsSuccess)
-                logger.LogWarning("{Root}: the saved catalog can't be read, so no date is checked for a changed contract: {Problem}", root, loaded.Error!.Message);
+        logger.LogInformation("{Root}: read which contract the tapes of {Dates} dates hold", root, learned.Count);
 
-            return loaded.IsSuccess ? loaded.Value : null;
-        }
-        finally
-        {
-            File.Delete(path);
-        }
+        if (learned.Count < unknown.Count)
+            logger.LogWarning("{Root}: the S1 tapes of {Dates} dates are missing or can't be read, so their contract isn't checked", root, unknown.Count - learned.Count);
     }
+
+    private string TapeKey(TapeKind kind, string root, DateOnly date) =>
+        KeyOf(TapePaths.For(options.TapeFolder, engine.Dataset, kind, root, date));
 
     /// <summary>
     /// Takes off the shelf every tape, and out of the ledger every date, that the catalog says is not
@@ -418,7 +436,17 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
         return (any, null);
     }
 
-    private async Task<bool> SpoolAsync(Catalog catalog, DateOnly date, bool ticks, string? stamp, SpoolLedger ledger, CancellationToken cancel)
+    /// <summary>What became of one date.</summary>
+    private enum Outcome
+    {
+        Spooled,
+        Failed,
+
+        /// <summary>The archive has no bars for the date, so there is no tape to make. It isn't recorded as done, in case they arrive.</summary>
+        NothingTraded
+    }
+
+    private async Task<Outcome> SpoolAsync(Catalog catalog, DateOnly date, bool ticks, string? stamp, SpoolLedger ledger, CancellationToken cancel)
     {
         var built = await engine.BuildAsync(catalog, date, cancel).ConfigureAwait(false);
 
@@ -426,7 +454,7 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
         {
             logger.LogError("{Root} {Date}: refused: {Problem}", catalog.Root, date, built.Error!.Message);
 
-            return false;
+            return Outcome.Failed;
         }
 
         var refused = built.Value.Tapes.Where(t => t.Error is { Code: not TapeErrors.NotHeld }).ToList();
@@ -435,7 +463,7 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
             logger.LogError("{Root} {Date}: {Symbol} {Kind} refused: {Problem}", catalog.Root, date, tape.Symbol, tape.Kind, tape.Error!.Message);
 
         if (refused.Count > 0)
-            return false;
+            return Outcome.Failed;
 
         if (options.Prove)
         {
@@ -445,7 +473,7 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
                 logger.LogError("{Root} {Date}: {Symbol} failed {Check}: {Detail}", catalog.Root, date, result.Symbol, result.Check, result.Detail);
 
             if (results.Any(r => !r.Passed))
-                return false;
+                return Outcome.Failed;
         }
 
         var tapes = built.Value.Tapes.Where(t => t.Path is not null).ToList();
@@ -455,7 +483,14 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
 
         // A kind not made this time must not keep a tape from an earlier build, which may hold another contract.
         foreach (var kind in Enum.GetValues<TapeKind>().Where(k => tapes.All(t => t.Kind != k)))
-            await shelf.DeleteAsync(KeyOf(TapePaths.For(options.TapeFolder, engine.Dataset, kind, catalog.Root, date)), cancel).ConfigureAwait(false);
+            await shelf.DeleteAsync(TapeKey(kind, catalog.Root, date), cancel).ConfigureAwait(false);
+
+        if (tapes.Count == 0)
+        {
+            ledger.Remove(date);
+
+            return Outcome.NothingTraded;
+        }
 
         var made = tapes.Any(t => t.Kind == TapeKind.L1);
 
@@ -467,11 +502,11 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
                 catalog.Root, date, why);
         }
 
-        ledger.Add(new SpooledDate(date, tapes.Count, made, ticks && !made ? stamp : null));
+        ledger.Add(new SpooledDate(date, tapes.Count, made, ticks && !made ? stamp : null, catalog.HeldOn(date)?.InstrumentId));
 
         logger.LogInformation("{Root} {Date}: {Tapes} tapes on the shelf", catalog.Root, date, tapes.Count);
 
-        return true;
+        return Outcome.Spooled;
     }
 
     private async Task<bool> SaveCatalogAsync(Catalog catalog, CancellationToken cancel)
