@@ -63,6 +63,19 @@ public sealed class S3TapeShelfTests(RustFs s3) : IDisposable
     }
 
     [Fact]
+    public async Task Only_the_start_of_an_object_can_be_read()
+    {
+        using var shelf = Shelf("desk/tapes");
+
+        await shelf.EnsureReadyAsync(TestContext.Current.CancellationToken);
+        await shelf.PutBytesAsync(Key, [1, 2, 3], TestContext.Current.CancellationToken);
+
+        (await shelf.ReadStartAsync(Key, 2, TestContext.Current.CancellationToken)).ShouldBe([1, 2]);
+        (await shelf.ReadStartAsync(Key, 9, TestContext.Current.CancellationToken)).ShouldBe([1, 2, 3]);
+        (await shelf.ReadStartAsync(LedgerKey, 2, TestContext.Current.CancellationToken)).ShouldBeNull();
+    }
+
+    [Fact]
     public async Task Ready_twice_is_fine()
     {
         using var shelf = Shelf();

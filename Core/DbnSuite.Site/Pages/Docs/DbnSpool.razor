@@ -46,10 +46,16 @@
     off more than a tenth of a root's dates is not trusted: nothing is removed, and the pass reports it as a problem.
 </p>
 <p>
-    Each pass compares the new catalog with the one the last pass left in the store. A date already spooled whose
-    contract has changed, because a new version chooses contracts differently, has its tapes taken off the store and
-    is built again with the new contract. The same tenth guards this: a catalog that would change more of a root's
+    Each pass compares the contract each date's tapes hold with the one the new catalog holds. A date whose tapes hold
+    another, because a new version chooses contracts differently, has them taken off the store and is built again with
+    the right one. The ledger notes each date's contract; for dates an older version spooled, it is read once from the
+    tapes themselves. The same tenth guards this: a catalog that would change more of a root's
     dates removes nothing, and the pass reports it.
+</p>
+<p>
+    A date on which nothing traded has no tape, and is looked at again whenever the archive changes, in case its bars
+    arrive. When the date's contract has no bars but another contract of the root does, or its recorded session is short on a full
+    day, the date fails and is reported.
 </p>
 <p>
     A date that stops DbnSpool itself, as running out of memory does, is noted in the ledger before its work starts.

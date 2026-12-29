@@ -37,8 +37,10 @@ public sealed record Roll(DateOnly TradeDate, Contract From, Contract To, decima
 /// Which contract a continuous name holds on each trade date. A roll is decided
 /// from the last complete session and takes effect at the next session's open,
 /// so nothing is decided with hindsight, and a series never rolls back to an
-/// earlier contract. The schedule starts deciding a week before the first date
-/// asked for, so a date holds the same contract whatever span it is asked in.
+/// earlier contract. Until something has traded, or has open interest, the nearest
+/// expiry is held as a guess, and a guess may still give way to an earlier contract.
+/// The schedule starts deciding a week before the first date asked for, so a date
+/// holds the same contract whatever span it is asked in.
 /// </summary>
 public sealed class RollSchedule
 {
@@ -163,6 +165,9 @@ public sealed class RollSchedule
         // What each rank up to the one asked for holds: a rank above 0 follows from the ranks below it.
         var currents = new Contract?[series.Rank + 1];
 
+        // False until there is something to rank by: before that, what is held is only the nearest expiry listed.
+        var decided = series.Rule == 'c';
+
         for (var date = walkFrom; date <= tradeDates.To; date = date.AddDays(1))
         {
             // The week before the span only learns what is held going into it.
@@ -173,16 +178,22 @@ public sealed class RollSchedule
                 .Where(c => c.Expiration > opens && (c.FirstTrade is null || c.FirstTrade <= opens))
                 .ToList();
 
-            var ranked = series.Rule switch
+            var measure = series.Rule switch
             {
-                'c' => live.Where(c => calendar.Holds(c) && calendar.LeavesOn(c) > date)
-                    .OrderBy(c => c.Expiration).ToList(),
-                'v' => Rank(live, VolumeBefore(volumes, date)),
-                _ => Rank(live, statistics.Latest(OpenInterest, opens, quantity: true))
+                'c' => null,
+                'v' => VolumeBefore(volumes, date),
+                _ => statistics.Latest(OpenInterest, opens, quantity: true)
             };
 
-            if (Picks(ranked, currents, opens) is not { } picks)
+            var ranked = measure is null
+                ? live.Where(c => calendar.Holds(c) && calendar.LeavesOn(c) > date).OrderBy(c => c.Expiration).ToList()
+                : Rank(live, measure);
+
+            // A guess binds nothing: a root's first contracts can be listed after its later ones, as RTY's were in 2017.
+            if (Picks(ranked, currents, opens, mayGoBack: !decided) is not { } picks)
                 continue;
+
+            decided |= measure is { Count: > 0 };
 
             var current = currents[series.Rank];
             var pick = picks[series.Rank];
@@ -190,7 +201,8 @@ public sealed class RollSchedule
             picks.CopyTo(currents, 0);
 
             // A change on the first date adjusts nothing asked for, so it is no roll of this span.
-            if (date > tradeDates.From && current is not null && pick != current)
+            // Nor is one guess giving way to an earlier contract, before anything has traded.
+            if (date > tradeDates.From && current is not null && pick != current && (decided || pick.Expiration > current.Expiration))
             {
                 var (f, t) = statistics.Settlements(current.InstrumentId, pick.InstrumentId, opens);
 
@@ -211,7 +223,8 @@ public sealed class RollSchedule
     /// None goes back to an earlier contract while the one it holds still trades and still comes
     /// after the rank below, so a rank above 0 never copies a lower one after a roll.
     /// </summary>
-    private static Contract[]? Picks(List<Contract> ranked, Contract?[] currents, DateTimeOffset opens)
+    /// <param name="mayGoBack">What is held was only a guess, so an earlier contract may replace it.</param>
+    private static Contract[]? Picks(List<Contract> ranked, Contract?[] currents, DateTimeOffset opens, bool mayGoBack)
     {
         var picks = new Contract[currents.Length];
 
@@ -225,7 +238,7 @@ public sealed class RollSchedule
 
             var pick = candidates[0];
 
-            if (currents[r] is { } current && pick.Expiration < current.Expiration && current.Expiration > opens
+            if (!mayGoBack && currents[r] is { } current && pick.Expiration < current.Expiration && current.Expiration > opens
                 && (after is null || current.Expiration > after))
             {
                 pick = current;

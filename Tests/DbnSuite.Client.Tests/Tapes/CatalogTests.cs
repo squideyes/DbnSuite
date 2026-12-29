@@ -282,6 +282,32 @@ public sealed class CatalogTests : IDisposable
         loaded.Value.Day(TapeFixture.TradeDate)!.Sessions[0].Close.ShouldBe(Close);
     }
 
+    [Theory]
+    [InlineData(1u)]
+    [InlineData(2u)]
+    public async Task AContractListedTwiceIsTheOneThatTraded(uint traded)
+    {
+        var twice = new[] { 1u, 2u }.Select(id => new CatalogContract
+        {
+            InstrumentId = id,
+            Symbol = FrontSymbol,
+            TickRaw = TapeFixture.TickRaw,
+            TickValue = 12.5m,
+            Year = 2026,
+            Month = 12,
+            FirstTrade = 0,
+            LastTrade = long.MaxValue
+        }).ToList();
+        var catalog = new Catalog(TapeFixture.Dataset, TapeFixture.Root, twice,
+            [TapeFixture.FullDay(TapeFixture.TradeDate) with { Held = FrontSymbol, HeldId = traded }]);
+
+        var saved = await catalog.SaveAsync(folder, TestContext.Current.CancellationToken);
+        var loaded = await Catalog.LoadAsync(saved.Value, TestContext.Current.CancellationToken);
+
+        loaded.Value.HeldOn(TapeFixture.TradeDate)!.InstrumentId.ShouldBe(traded);
+        loaded.Value.Contract(FrontSymbol, TapeFixture.TradeDate)!.InstrumentId.ShouldBe(traded);
+    }
+
     [Fact]
     public async Task AMissingCatalogIsAnIoFailure()
     {
