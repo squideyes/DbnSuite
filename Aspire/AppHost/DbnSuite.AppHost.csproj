@@ -9,6 +9,8 @@
     <PackageReference Include="Aspire.Hosting.Seq" />
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="System.IO.Hashing" />
+    <!-- Lifts the copy Aspire brings, which GHSA-r5w3-c3gf-w53h covers. -->
+    <PackageReference Include="YamlDotNet" />
   </ItemGroup>
 
   <PropertyGroup>
