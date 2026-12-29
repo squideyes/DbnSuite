@@ -5,10 +5,15 @@ using Microsoft.Extensions.Options;
 namespace DbnSuite.Alerts;
 
 /// <summary>A problem that needs a person. Problems with the same key are one problem.</summary>
-public sealed record AlertItem(string Key, string Title, string Detail);
+/// <param name="State">
+/// For a problem that lasts until someone fixes its cause: what it covers, such as the dates that failed. It is
+/// emailed again only when this changes. Null for a problem emailed again after <see cref="AlertOptions.Every"/>.
+/// </param>
+public sealed record AlertItem(string Key, string Title, string Detail, string? State = null);
 
 /// <summary>
-/// Emails problems that need a person, each one at most once per <see cref="AlertOptions.Every"/>.
+/// Emails problems that need a person, each one at most once per <see cref="AlertOptions.Every"/>, or, when it has
+/// an <see cref="AlertItem.State"/>, once for each state. What was sent is kept in memory, so a restart sends once more.
 /// An email that can't be sent is logged and tried again next time; it never stops the caller.
 /// </summary>
 public sealed class AlertMail(
@@ -18,6 +23,7 @@ public sealed class AlertMail(
     ILogger<AlertMail> logger)
 {
     private readonly Dictionary<string, DateTimeOffset> sentAt = [];
+    private readonly Dictionary<string, string> sentState = [];
     private readonly Lock gate = new();
 
     /// <summary>For the startup log: where alerts go, or that they are off.</summary>
@@ -35,6 +41,16 @@ public sealed class AlertMail(
         return string.IsNullOrWhiteSpace(settings.To) ? "off" : $"off, because {settings.To} is set but no server; set SMTP_HOST";
     }
 
+    /// <summary>Forgets a problem that is over, so that it is emailed at once if it comes back.</summary>
+    public void Clear(string key)
+    {
+        lock (gate)
+        {
+            sentAt.Remove(key);
+            sentState.Remove(key);
+        }
+    }
+
     /// <summary>Emails the items not already emailed recently, in one message. True when one was sent.</summary>
     public async Task<bool> RaiseAsync(string source, IEnumerable<AlertItem> items, CancellationToken cancel)
     {
@@ -48,8 +64,9 @@ public sealed class AlertMail(
 
         lock (gate)
         {
-            due = [.. items.DistinctBy(i => i.Key)
-                .Where(i => !sentAt.TryGetValue(i.Key, out var at) || now - at >= settings.Every)];
+            due = [.. items.DistinctBy(i => i.Key).Where(i => i.State is null
+                ? !sentAt.TryGetValue(i.Key, out var at) || now - at >= settings.Every
+                : sentState.GetValueOrDefault(i.Key) != i.State)];
         }
 
         if (due.Length == 0)
@@ -74,7 +91,12 @@ public sealed class AlertMail(
         lock (gate)
         {
             foreach (var item in due)
+            {
                 sentAt[item.Key] = now;
+
+                if (item.State is { } state)
+                    sentState[item.Key] = state;
+            }
         }
 
         logger.LogInformation("Emailed {Count} alerts from {Source}: {Subject}", due.Length, source, subject);
@@ -96,8 +118,12 @@ public sealed class AlertMail(
             text.AppendLine();
         }
 
-        text.Append("Each problem is emailed again after ").Append(Describe(every))
-            .AppendLine(" if it is still there. The logs have the details.");
+        if (items.All(i => i.State is not null))
+            text.AppendLine("You are emailed again only when this changes. The logs have the details.");
+        else
+            text.Append("Each problem is emailed again after ").Append(Describe(every))
+                .Append(" if it is still there").Append(items.Any(i => i.State is not null) ? ", except failed dates, only when they change" : "")
+                .AppendLine(". The logs have the details.");
 
         return text.ToString();
     }

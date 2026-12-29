@@ -8,6 +8,15 @@ public sealed record RootError(string Root, string Message);
 /// <summary>What a pass over every root left undone, as alerts.</summary>
 public static class SpoolAlerts
 {
+    /// <summary>The key of a root's alert about tapes not made.</summary>
+    public static string FailedKey(string root) => $"failed|{root}";
+
+    /// <summary>
+    /// The alerts that are over: a root that ran and failed nothing. A skipped root tried nothing, so it says nothing.
+    /// </summary>
+    public static IEnumerable<string> Over(IEnumerable<RootResult> results) =>
+        results.Where(r => !r.Skipped && r.Shelf is null && r.Failed == r.SetAside).Select(r => FailedKey(r.Root));
+
     public static IEnumerable<AlertItem> For(IEnumerable<RootResult> results, IEnumerable<RootError> errors)
     {
         foreach (var result in results)
@@ -28,11 +37,12 @@ public static class SpoolAlerts
 
             if (result.Failed - result.SetAside is var failed and > 0)
             {
-                yield return new AlertItem($"failed|{result.Root}", $"Tapes not made ({result.Root})",
+                yield return new AlertItem(FailedKey(result.Root), $"Tapes not made ({result.Root})",
                     $"{failed} trade dates or steps failed for {result.Root}, and nothing was uploaded for them. " +
+                    (result.FailedDates is { } dates ? $"The dates: {dates}. " : "") +
                     (result.Trouble is { } trouble ? $"The first to throw was {trouble} " : "") +
                     "They are tried again when the archive next changes, or at the next pass if they threw. " +
-                    "What to do: read the logs for why, such as a proof that failed.");
+                    "What to do: read the logs for why, such as a proof that failed.", result.FailedDates);
             }
         }
 

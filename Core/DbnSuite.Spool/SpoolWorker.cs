@@ -67,6 +67,9 @@ public sealed class SpoolWorker(
 
             status.Finished(clock.GetUtcNow(), results, problems.Count == 0 ? null : string.Join("; ", problems));
 
+            foreach (var over in SpoolAlerts.Over(results))
+                alerts.Clear(over);
+
             await alerts.RaiseAsync("DbnSpool", SpoolAlerts.For(results, errors), stoppingToken).ConfigureAwait(false);
 
             await Task.Delay(options.Interval, clock, stoppingToken).ConfigureAwait(false);

@@ -144,6 +144,7 @@ public sealed class SpoolPassTests : IDisposable
         var result = await Pass().RunAsync(Root, TestContext.Current.CancellationToken);
 
         result.Failed.ShouldBe(1);
+        result.FailedDates.ShouldBe("2026-10-27");
         (await shelf.ReadAsync(TapeKey, TestContext.Current.CancellationToken)).ShouldBeNull();
         (await LedgerAsync()).Spooled(Tuesday).ShouldBeNull();
     }

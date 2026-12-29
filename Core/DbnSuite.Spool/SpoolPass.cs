@@ -12,8 +12,12 @@ namespace DbnSuite.Spool;
 /// <param name="SetAside">How many of the failed dates were set aside.</param>
 /// <param name="Trouble">What the first date that threw said, or null when none did.</param>
 /// <param name="Shelf">What is wrong with the tape store itself, so the pass did nothing, or null.</param>
+/// <param name="FailedDates">
+/// The dates that were refused or failed their proof, when nothing but those failed, or null. They fail the same way
+/// every time until the archive or the code changes, so they are worth reporting only when the list does.
+/// </param>
 public sealed record RootResult(string Root, int Spooled, int Failed, bool Skipped, string? Problem = null, int SetAside = 0,
-    string? Trouble = null, string? Shelf = null);
+    string? Trouble = null, string? Shelf = null, string? FailedDates = null);
 
 /// <summary>
 /// One root's pass: each trade date the shelf lacks is built, proved, uploaded and
@@ -133,6 +137,7 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
         var throwsInARow = 0;
         string? trouble = null;
         var setAside = new List<DateOnly>();
+        var refused = new List<DateOnly>();
 
         logger.LogInformation("{Root}: {Dates} trade dates to spool, through {Through}", root, pending.Count, through);
 
@@ -206,9 +211,14 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
             await shelf.PutBytesAsync(key, ledger.ToBytes(), CancellationToken.None).ConfigureAwait(false);
 
             if (done)
+            {
                 spooled++;
+            }
             else
+            {
                 failed++;
+                refused.Add(date);
+            }
 
             Clear();
             engine.Release();
@@ -226,7 +236,8 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
 
         await shelf.PutBytesAsync(key, ledger.ToBytes(), cancel).ConfigureAwait(false);
 
-        return new RootResult(root, spooled, failed, Skipped: false, SetAsideProblem(root, setAside), setAside.Count, trouble, removal);
+        return new RootResult(root, spooled, failed, Skipped: false, SetAsideProblem(root, setAside), setAside.Count, trouble, removal,
+            refused.Count > 0 && threw == 0 && catalogSaved ? string.Join(", ", refused.Select(d => d.ToString(DayFormat, CultureInfo.InvariantCulture))) : null);
     }
 
     /// <summary>

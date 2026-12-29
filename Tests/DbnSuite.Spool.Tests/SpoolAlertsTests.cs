@@ -62,6 +62,26 @@ public sealed class SpoolAlertsTests
     }
 
     [Fact]
+    public void Refused_dates_are_named_and_are_the_alerts_state()
+    {
+        const string Dates = "2015-07-06, 2015-07-07";
+        RootResult[] results = [new("ES", 0, 2, false, FailedDates: Dates)];
+
+        var alert = SpoolAlerts.For(results, []).ShouldHaveSingleItem();
+
+        alert.State.ShouldBe(Dates);
+        alert.Detail.ShouldContain(Dates);
+    }
+
+    [Fact]
+    public void Only_a_root_that_ran_and_failed_nothing_is_over()
+    {
+        RootResult[] results = [new("ES", 1, 0, false), new("NQ", 0, 0, true), new("CL", 0, 1, false), new("GC", 0, 0, false, Shelf: ShelfProblem)];
+
+        SpoolAlerts.Over(results).ShouldBe(["failed|ES"]);
+    }
+
+    [Fact]
     public void A_skipped_root_with_dates_still_set_aside_is_an_alert()
     {
         RootResult[] results = [new("MES", 0, 1, true, Problem, SetAside: 1)];
