@@ -18,6 +18,11 @@ public sealed class AlertMailTests
     private static readonly AlertItem Refused = new("databento.rejected|ES|mbo", "Databento refused (ES mbo)", "401: bad key.");
     private static readonly AlertItem Crashed = new("pass.crashed||", "Pass crashed", "S3 is down.");
 
+    private const string OneDate = "2015-07-06";
+    private const string TwoDates = "2015-07-06, 2015-07-07";
+
+    private static AlertItem Failed(string dates) => new("failed|ES", "Tapes not made (ES)", dates, dates);
+
     private readonly IAlertSender sender = Substitute.For<IAlertSender>();
     private readonly FakeTimeProvider clock = new(new DateTimeOffset(2026, 11, 10, 6, 0, 0, TimeSpan.Zero));
 
@@ -79,6 +84,49 @@ public sealed class AlertMailTests
 
         await sender.Received(1).SendAsync("DbnSync: Pass crashed",
             Arg.Is<string>(b => !b.Contains("401: bad key.")), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_problem_with_a_state_is_emailed_again_only_when_the_state_changes()
+    {
+        var mail = Mail();
+
+        var first = await mail.RaiseAsync(Source, [Failed(OneDate)], TestContext.Current.CancellationToken);
+        clock.Advance(TimeSpan.FromDays(30));
+        var unchanged = await mail.RaiseAsync(Source, [Failed(OneDate)], TestContext.Current.CancellationToken);
+        var changed = await mail.RaiseAsync(Source, [Failed(TwoDates)], TestContext.Current.CancellationToken);
+
+        first.ShouldBeTrue();
+        unchanged.ShouldBeFalse();
+        changed.ShouldBeTrue();
+        await sender.Received(2).SendAsync(Arg.Any<string>(), Arg.Is<string>(b => b.Contains("only when this changes") && !b.Contains("24 hours")),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_problem_that_was_over_is_emailed_when_it_comes_back_the_same()
+    {
+        var mail = Mail();
+
+        await mail.RaiseAsync(Source, [Failed(OneDate)], TestContext.Current.CancellationToken);
+        mail.Clear(Failed(OneDate).Key);
+        var back = await mail.RaiseAsync(Source, [Failed(OneDate)], TestContext.Current.CancellationToken);
+
+        back.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task A_state_whose_email_failed_is_tried_again()
+    {
+        var mail = Mail();
+        sender.SendAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new IOException("no route")), Task.CompletedTask);
+
+        var first = await mail.RaiseAsync(Source, [Failed(OneDate)], TestContext.Current.CancellationToken);
+        var second = await mail.RaiseAsync(Source, [Failed(OneDate)], TestContext.Current.CancellationToken);
+
+        first.ShouldBeFalse();
+        second.ShouldBeTrue();
     }
 
     [Fact]
