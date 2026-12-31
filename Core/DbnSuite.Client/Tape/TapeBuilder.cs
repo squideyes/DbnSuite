@@ -231,6 +231,16 @@ public sealed class TapeBuilder(DbnArchive archive, Catalog catalog, string tape
 
         if (inside.Count > 0)
         {
+            var lead = session.Breaks.Count == 0 ? 0 : await StatusLog.ClockLeadAsync(archive, catalog.Root, tradeDate, cancel).ConfigureAwait(false);
+            var halted = inside.RemoveAll(b => HaltBars.Holds(session, b.Second, lead));
+
+            if (halted > HaltBars.Most)
+            {
+                outcomes.Add(Refused(held, TapeKind.S1, $"{held.Symbol} has {halted} bars inside its recorded halts, so they may not be real halts."));
+
+                return null;
+            }
+
             outcomes.Add(await SaveBarsAsync(held, session, inside, compress, cancel).ConfigureAwait(false));
 
             return null;

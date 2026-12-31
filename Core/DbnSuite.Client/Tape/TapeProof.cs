@@ -63,7 +63,7 @@ public sealed class TapeProof(DbnArchive archive, Catalog catalog, string tapeRo
             if (s1 is not null)
             {
                 results.Add(S1BarStreams(contract, tradeDate, s1));
-                results.Add(S1AgainstSource(contract, session, s1, bars.GetValueOrDefault(contract.InstrumentId) ?? []));
+                results.Add(S1AgainstSource(contract, session, s1, bars.GetValueOrDefault(contract.InstrumentId) ?? [], lead));
                 results.Add(S1Marks(contract, s1, session));
                 results.Add(SessionBounds(contract, TapeKind.S1, s1, session, lead));
             }
@@ -189,10 +189,11 @@ public sealed class TapeProof(DbnArchive archive, Catalog catalog, string tapeRo
 
     /// <summary>
     /// Everything the source traded on the date must lie in its session, or the tape lost it.
-    /// There are two allowances, and the bars they cover are reported, because the tape does
+    /// There are three allowances, and the bars they cover are reported, because the tape does
     /// not hold them. The receive clock's lead can put a session's first seconds before its
     /// open. And until November 2015, CME kept trading after the 16:00 close, to 16:15 or
-    /// 16:30; the tape's session ends at the close, so that trading is left out.
+    /// 16:30; the tape's session ends at the close, so that trading is left out. And a few bars can
+    /// fall wholly inside a halt, when nothing could be traded; many would mean the halt is wrong.
     /// </summary>
     private static ProofResult SourceCovered(CatalogContract contract, DateOnly tradeDate, SessionDay session, Tape? tape, List<SecondBar> bars, long lead)
     {
@@ -203,6 +204,7 @@ public sealed class TapeProof(DbnArchive archive, Catalog catalog, string tapeRo
         var close = session.Close / NanosPerSecond;
         var early = 0;
         var late = 0;
+        var halted = 0;
         var inside = 0;
 
         foreach (var bar in bars)
@@ -214,6 +216,8 @@ public sealed class TapeProof(DbnArchive archive, Catalog catalog, string tapeRo
 
             if (bar.Second > close)
                 late++;
+            else if (HaltBars.Holds(session, bar.Second, lead))
+                halted++;
             else if (bar.Second >= open)
                 inside++;
             else if (nanos + slack >= session.Open)
@@ -221,6 +225,9 @@ public sealed class TapeProof(DbnArchive archive, Catalog catalog, string tapeRo
             else
                 return Fail(contract, check, $"a source bar at {bar.Second} is before the open");
         }
+
+        if (halted > HaltBars.Most)
+            return Fail(contract, check, $"{halted:N0} source bars fall in a stated break");
 
         if (inside > 0 && tape is null)
             return Fail(contract, check, $"{inside:N0} source bars, and no S1 tape");
@@ -233,18 +240,21 @@ public sealed class TapeProof(DbnArchive archive, Catalog catalog, string tapeRo
         if (late > 0)
             reported.Add($"{late:N0} bars traded after the close are left out");
 
+        if (halted > 0)
+            reported.Add($"{halted:N0} bars inside a halt are left out");
+
         return reported.Count == 0
             ? Pass(contract, check)
             : new ProofResult(contract.Symbol, check, true, string.Join("; ", reported));
     }
 
-    private static ProofResult S1AgainstSource(CatalogContract contract, SessionDay session, Tape tape, List<SecondBar> bars)
+    private static ProofResult S1AgainstSource(CatalogContract contract, SessionDay session, Tape tape, List<SecondBar> bars, long lead)
     {
         const string check = "S1 against source";
 
         var open = session.Open / NanosPerSecond;
         var close = session.Close / NanosPerSecond;
-        var expected = bars.Where(b => b.Second >= open && b.Second <= close).ToList();
+        var expected = bars.Where(b => b.Second >= open && b.Second <= close && !HaltBars.Holds(session, b.Second, lead)).ToList();
         var cursor = tape.S1Cursor();
         var index = 0;
 
@@ -456,7 +466,7 @@ public sealed class TapeProof(DbnArchive archive, Catalog catalog, string tapeRo
             first = Math.Min(first, cursor.Time);
             last = cursor.Time;
 
-            if (WholeSecondInBreak(session, cursor.Time, lead))
+            if (HaltBars.Holds(session, cursor.Time / MicrosPerSecond, lead))
                 inBreak++;
         }
 
@@ -499,22 +509,6 @@ public sealed class TapeProof(DbnArchive archive, Catalog catalog, string tapeRo
         }
 
         return (first, last, inBreak);
-    }
-
-    /// <summary>
-    /// A bar is cut on receive time, so the second a stop starts in, the one after it, and the
-    /// second it ends in can all hold real trades. Only a second wholly past those cannot.
-    /// </summary>
-    private static bool WholeSecondInBreak(SessionDay session, long micros, long lead)
-    {
-        foreach (var stop in session.Breaks)
-        {
-            // A receive clock running ahead labels the reopening's first trades before the stop's end.
-            if (micros - MicrosPerSecond > stop.Start / NanosPerMicro && micros + MicrosPerSecond + lead / NanosPerMicro <= stop.End / NanosPerMicro)
-                return true;
-        }
-
-        return false;
     }
 
     private static bool InBreak(SessionDay session, long micros)

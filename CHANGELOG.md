@@ -6,6 +6,15 @@ DbnClient and DbnFetch. Breaking changes come first in each
 release. The format follows [Keep a Changelog](https://keepachangelog.com), and
 versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Fixed
+
+- **A date with a few bars inside a trading halt gets its S1 tape.** `tape build` made one that
+  `tape verify` and DbnSpool then refused: 10 dates of GC and one of ZN, from 2011 to 2016. The tape now leaves those
+  bars out, and `TapeProof`'s "Source inside session" check reports how many. With more than five, the
+  tape is refused, because the halt may be recorded wrongly.
+
 ## 0.7.6 (2026-12-31)
 
 ### Fixed

@@ -43,7 +43,7 @@ public sealed class SpoolPass(ISpoolEngine engine, ITapeShelf shelf, SpoolOption
     /// Names the rules the shelf is kept to. Changing it makes every root's next pass run, and so
     /// enforce them, even when the archive itself has not changed.
     /// </summary>
-    private const string Rules = "one-contract-held-session";
+    private const string Rules = "one-contract-held-session-halt-bars";
 
     /// <summary>Tape headers read at once, when a ledger doesn't say which contract its tapes hold.</summary>
     private const int HeadersAtOnce = 16;
