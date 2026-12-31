@@ -130,6 +130,14 @@
     kept trading thinly after the 16:00 close, to 16:15 or 16:30. A tape still ends at 16:00, so every year's
     sessions are alike, and that trading is left out.
 </p>
+<p id="old-hours">
+    <strong>Trade dates up to 2015-11-19</strong> come before CME's status records gave each day's open and close, so
+    DbnSuite carries a list of the dates whose sessions were short or broken then: holidays, early closes, the days
+    before holidays, and gaps in the history. They are left out like any other. Two markets had shorter
+    usual hours for a while, and those days keep their tapes: ES, NQ and YM stopped at 15:15 on Fridays until
+    2012-11-16, and ZN opened at 17:30 until 2011-09-30. Those tapes still say 17:00 to 16:00, with no bars in the part
+    that didn't trade.
+</p>
 <p>
     The catalog keeps the dates left out, since their settlements still count for rolls. <code>Catalog.FullDays</code>
     lists the full ETH days, as <code>CatalogDay</code> records: the only dates tapes are made for. A full day can

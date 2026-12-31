@@ -6,6 +6,21 @@ DbnClient and DbnFetch. Breaking changes come first in each
 release. The format follows [Keep a Changelog](https://keepachangelog.com), and
 versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Fixed
+
+- **Short days before November 2015 are no longer taken for full ones.** CME's status records
+  gave no daily open or close until 2015-11-19, so a catalog gave every date with bars a full
+  17:00 to 16:00 session. Holidays, early closes and days the history covers only part of had
+  tapes. `Catalog` now carries those dates, and `FullDays` leaves them out. Rebuild a catalog
+  with `dbnf tape catalog`; `tape build` then deletes their tapes.
+- **Ordinary days before November 2015 are no longer left out** because another contract of the
+  root expired, or was listed, that day. That had passed over 59 dates of ES, NQ, YM, CL, GC,
+  MGC, ZN, 6E and M6E.
+- **A session that status recorded as opening seconds late, before November 2015, opens at 17:00**
+  when a bar came first. `TapeProof`'s "Source inside session" check refused those tapes.
+
 ## 0.7.4 (2026-12-29)
 
 ### Added
