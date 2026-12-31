@@ -156,22 +156,34 @@ public sealed class Catalog
     public bool Judges(DateOnly tradeDate) => Days.Count > 0 && tradeDate >= Days[0].TradeDate && tradeDate <= Days[^1].TradeDate;
 
     /// <summary>
-    /// Judges the session the day's contracts traded: the held contract's, else the one most of them
-    /// share. The day's first session is the most common across every instrument, spreads included,
-    /// which can be a stray.
+    /// Judges the session the held contract traded, else the one most of the day's contracts share. Another
+    /// contract's expiry says nothing of the day.
     /// </summary>
+    /// <remarks>
+    /// A held contract the day doesn't list traded the day's first session: only that session's contracts are
+    /// left out, when they have no volume or open interest. If that session is short though the contract didn't
+    /// expire in it, the others decide, so a date recorded wrongly is refused when it's built, not passed over.
+    /// </remarks>
     private string? NotFullEth(CatalogDay day)
     {
         if (day.Sessions.Count == 0)
             return "it has no session";
 
-        var held = day.Held is { } symbol && Contract(symbol, day.TradeDate) is { } contract
-            ? day.Contracts.FirstOrDefault(c => c.InstrumentId == contract.InstrumentId)
-            : null;
+        if (day.Held is { } symbol && Contract(symbol, day.TradeDate) is { } held)
+        {
+            var listed = day.Contracts.FirstOrDefault(c => c.InstrumentId == held.InstrumentId);
+            var reason = NotFullEth(day, listed?.Session ?? 0);
 
-        var index = held?.Session
-            ?? day.Contracts.GroupBy(c => c.Session).OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstOrDefault();
+            if (listed is not null || reason is null || held.LastTrade <= day.Sessions[0].Close)
+                return reason;
+        }
 
+        return NotFullEth(day, day.Contracts.GroupBy(c => c.Session)
+            .OrderByDescending(g => g.Count()).ThenBy(g => g.Key).Select(g => g.Key).FirstOrDefault());
+    }
+
+    private static string? NotFullEth(CatalogDay day, int index)
+    {
         var session = day.Sessions[Math.Clamp(index, 0, day.Sessions.Count - 1)];
 
         return SessionRules.NotFullEth(day.TradeDate, session.Open, session.Close);
