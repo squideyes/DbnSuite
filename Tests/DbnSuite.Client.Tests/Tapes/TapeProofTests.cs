@@ -11,8 +11,13 @@ public sealed class TapeProofTests : IDisposable
     private const uint ContractId = 11;
     private const long Price = TapeFixture.BasePrice * TapeFixture.TickRaw;
     private const long NanosPerMilli = 1_000_000;
+    private const long NanosPerSecond = 1_000 * NanosPerMilli;
+    private const long HaltSecond = TapeFixture.CloseSeconds - 2 * 3_600;
 
     private static readonly DateOnly TradeDate = TapeFixture.TradeDate;
+
+    /// <summary>Twenty seconds, starting and ending half way through one.</summary>
+    private static readonly SessionBreak Halt = new(HaltSecond * NanosPerSecond + 500 * NanosPerMilli, (HaltSecond + 20) * NanosPerSecond + 500 * NanosPerMilli);
 
     private readonly ArchiveFolder archive = new();
     private readonly string tapes = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
@@ -67,6 +72,31 @@ public sealed class TapeProofTests : IDisposable
         results.Single(r => r.Check == SourceInsideSession).Detail.ShouldBe("2 bars traded after the close are left out");
     }
 
+    [Fact]
+    public async Task BarsInsideAHaltAreLeftOutOfTheTapeAndReported()
+    {
+        // The second a halt starts in, the one after it and the one it ends in can hold real trades.
+        AddBarsAround(Halt, 0, 1, 2, 10, 18, 19, 20);
+
+        var results = await ProveAsync(CatalogHalting(Halt));
+
+        results.ShouldAllBe(r => r.Passed);
+        results.Single(r => r.Check == SourceInsideSession).Detail.ShouldBe("4 bars inside a halt are left out");
+    }
+
+    [Fact]
+    public async Task AHaltTheMarketTradedThroughIsRefused()
+    {
+        AddBarsAround(Halt, [.. Enumerable.Range(2, HaltBars.Most + 1)]);
+
+        var built = await new TapeBuilder(archive.Open(), CatalogHalting(Halt), tapes)
+            .BuildAsync(TradeDate, compress: false, TestContext.Current.CancellationToken);
+
+        var tape = built.Value.Tapes.ShouldHaveSingleItem();
+        tape.Path.ShouldBeNull();
+        tape.Error!.Message.ShouldContain("6 bars inside its recorded halts");
+    }
+
     public void Dispose()
     {
         archive.Dispose();
@@ -86,6 +116,17 @@ public sealed class TapeProofTests : IDisposable
     }
 
     private static byte[] Bar(ulong time) => DbnBytes.Ohlcv(ContractId, time, Price, Price, Price, Price, 5);
+
+    private void AddBarsAround(SessionBreak halt, params int[] seconds) =>
+        archive.Add(Ohlcv, TapeFixture.Root, TradeDate, [.. seconds.Select(s => Bar((ulong)(halt.Start / (long)TapeFixture.NanosPerSecond + s) * TapeFixture.NanosPerSecond))]);
+
+    private static Catalog CatalogHalting(SessionBreak halt)
+    {
+        var catalog = CatalogClosingLate(0);
+        var day = catalog.Days[0];
+
+        return new Catalog(TapeFixture.Dataset, TapeFixture.Root, [Contract()], [day with { Sessions = [day.Sessions[0] with { Breaks = [halt] }] }]);
+    }
 
     private static Catalog CatalogClosingLate(long nanos)
     {

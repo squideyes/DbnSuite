@@ -119,7 +119,9 @@
 <p>
     ETH is each contract's real session on each trade date, read from the archive's <code>status</code> files, so no
     hours are built into the format. A tape runs from the first moment that status says the contract traded for the
-    date to its last close, and a break inside the session shows as state events and a gap in time.
+    date to its last close, and a break inside the session shows as state events and a gap in time. On a few dates CME printed trades seconds into
+    a short halt. An S1 tape leaves those bars out, since nothing could be traded then, and a date with more than five of
+    them is refused, because its halt may be recorded wrongly.
 </p>
 <p id="full-days">
     <strong>Only full ETH days have tapes.</strong> A full ETH day's session opens at 17:00 Chicago time the evening
@@ -236,7 +238,7 @@
             <tr><td>Crossed book</td><td>No crossed or locked quote appears during trading.</td></tr>
             <tr><td>File boundary</td><td>The top of book is unchanged across the 00:00 UTC snapshot, or the difference is reported.</td></tr>
             <tr><td>Date has a session</td><td>No date the archive traded on is missing from the catalog's sessions.</td></tr>
-            <tr><td>Source inside session</td><td>Everything the archive's bars traded on the date lies inside its session, so the tape lost none of it. Bars a receive clock puts just before the open are reported, as are bars traded after the close, which the tape leaves out.</td></tr>
+            <tr><td>Source inside session</td><td>Everything the archive's bars traded on the date lies inside its session, so the tape lost none of it. Bars a receive clock puts just before the open are reported, as are bars traded after the close and up to five inside a halt, which the tape leaves out.</td></tr>
             <tr><td>Sessions (per kind)</td><td>Every tape's events fall inside its session, and no trade falls in a stated break.</td></tr>
             <tr><td>RTH marks</td><td>Starting at the mark gives exactly the events of decoding from the start and filtering by time.</td></tr>
             <tr><td>Bar streams</td><td>Every spec equals what <code>BarBuilder</code> makes from the same bars.</td></tr>
