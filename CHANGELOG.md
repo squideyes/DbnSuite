@@ -6,6 +6,17 @@ DbnClient and DbnFetch. Breaking changes come first in each
 release. The format follows [Keep a Changelog](https://keepachangelog.com), and
 versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Fixed
+
+- **An ordinary day is a full day again when another contract of the root expired on it.** Before
+  November 2015 a catalog often doesn't list the held contract's volume, and 0.7.5 then judged the
+  day by the expiring contract, which stopped trading early. `tape build` deleted the tapes of 165
+  such dates of ES, NQ, YM, CL, GC, MGC and ZN; build again to get them back.
+- **A day whose held contract itself expired is not a full day**, even when other contracts traded
+  to 16:00: three dates of M6E.
+
 ## 0.7.5 (2026-12-30)
 
 ### Fixed

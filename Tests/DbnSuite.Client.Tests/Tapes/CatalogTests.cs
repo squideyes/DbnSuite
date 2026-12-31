@@ -19,6 +19,7 @@ public sealed class CatalogTests : IDisposable
 
     private static readonly long Open = TapeFixture.OpenSeconds * TapeFixture.NanosPerSecond;
     private static readonly long Close = TapeFixture.CloseSeconds * TapeFixture.NanosPerSecond;
+    private static readonly long Expiry = Close - 7 * OneHour - OneHour / 2;
 
     private readonly string folder = Path.Combine(Path.GetTempPath(), $"tape-tests-{Guid.NewGuid():N}");
 
@@ -188,6 +189,25 @@ public sealed class CatalogTests : IDisposable
         });
 
         catalog.IsFullDay(TapeFixture.TradeDate).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void AnotherContractsExpiryLeavesAFullDay()
+    {
+        var catalog = ExpiryDay(expiring: Back, main: Close, other: Expiry);
+
+        catalog.Day(TapeFixture.TradeDate)!.Contracts.ShouldHaveSingleItem().InstrumentId.ShouldBe(Back);
+        catalog.IsFullDay(TapeFixture.TradeDate).ShouldBeTrue();
+        new SessionCalendar(catalog).For(FrontSymbol, TapeFixture.TradeDate).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void TheHeldContractsOwnExpiryIsNotAFullDay()
+    {
+        var catalog = ExpiryDay(expiring: Front, main: Expiry, other: Close);
+
+        catalog.Day(TapeFixture.TradeDate)!.Contracts.ShouldHaveSingleItem().InstrumentId.ShouldBe(Back);
+        catalog.Excluded(TapeFixture.TradeDate).ShouldBe("its session closed Thu 08:30, not 16:00");
     }
 
     [Fact]
@@ -374,6 +394,27 @@ public sealed class CatalogTests : IDisposable
 
     private static IReadOnlyList<CatalogDay> DaysOf(Dictionary<uint, List<TradingSpan>> spans) =>
         Catalog.DaysFrom(TapeFixture.Root, spans, new Dictionary<(DateOnly, uint), DayStatistics>(), _ => null);
+
+    // The front contract is held. The back one closes at another time, and alone has a settlement, as in the years with no volume.
+    private static Catalog ExpiryDay(uint expiring, long main, long other)
+    {
+        var days = Catalog.DaysFrom(TapeFixture.Root,
+            new Dictionary<uint, List<TradingSpan>>
+            {
+                [Front] = [new TradingSpan(Open, main)],
+                [Odd] = [new TradingSpan(Open, main)],
+                [Back] = [new TradingSpan(Open, other)]
+            },
+            new Dictionary<(DateOnly, uint), DayStatistics> { [(TapeFixture.TradeDate, Back)] = new DayStatistics(SettlementRaw, null, null) },
+            _ => FrontSymbol,
+            _ => Front);
+
+        return new Catalog(TapeFixture.Dataset, TapeFixture.Root,
+        [
+            Contract(Front, FrontSymbol, 0, expiring == Front ? Expiry : long.MaxValue),
+            Contract(Back, BackSymbol, 0, expiring == Back ? Expiry : long.MaxValue)
+        ], days);
+    }
 
     private static Catalog Sample()
     {
