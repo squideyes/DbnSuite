@@ -235,7 +235,8 @@ public sealed class Catalog
 
             progress?.Report("bars");
 
-            var spans = SessionRules.Repair(recorded, await FirstBarsAsync(archive, root, contracts, cancel).ConfigureAwait(false));
+            var firstBars = await FirstBarsAsync(archive, root, contracts, cancel).ConfigureAwait(false);
+            var spans = OldHours.Settle(root, SessionRules.Repair(recorded, firstBars), firstBars, id => contracts.GetValueOrDefault(id)?.LastTrade);
 
             progress?.Report("statistics");
 

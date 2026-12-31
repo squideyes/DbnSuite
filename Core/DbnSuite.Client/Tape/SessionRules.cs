@@ -13,7 +13,8 @@ internal readonly record struct TradingSpan(long Start, long End);
 
 /// <summary>
 /// Turns status records into sessions. Fixed hours appear only for RTH, and in
-/// <see cref="Repair"/>, for the few dates the status records themselves are incomplete.
+/// <see cref="Repair"/>, for the few dates the status records themselves are incomplete. The years
+/// before status gave daily sessions are <see cref="OldHours"/>'s.
 /// </summary>
 internal static class SessionRules
 {
